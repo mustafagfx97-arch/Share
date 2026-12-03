@@ -1,0 +1,3 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+ <share-target android:targetClass="com.directlink.ShareActivity"><data android:mimeType="*/*"/><category android:name="com.directlink.DEVICE"/></share-target>
+</shortcuts>

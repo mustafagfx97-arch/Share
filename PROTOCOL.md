@@ -1,0 +1,2 @@
+# DL1 protocol
+TCP port 45971, UDP discovery 45972. 128-bit random shared pairing key (hex). HMAC-SHA256 authenticated discovery and challenge-derived separate directional AES-GCM keys. See Wire.java for exact framing. Client sends target device ID, filename, waits for accepted, streams chunks, sends zero-length final frame, waits for saved. No cloud service, resume, forward secrecy or independent security audit.

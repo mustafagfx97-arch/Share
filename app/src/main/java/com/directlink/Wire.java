@@ -18,8 +18,9 @@ public final class Wire {
   public byte[] receive()throws Exception{int n=in.readInt();if(n<16||n>CHUNK+16)throw new IOException("Invalid frame");byte[] b=read(in,n);return crypt(Cipher.DECRYPT_MODE,rx,received++,b,n);}
   public String text()throws Exception{return new String(receive(),StandardCharsets.UTF_8);}
  }
- public static Session connect(Socket s,byte[] key,boolean server)throws Exception{
-  s.setSoTimeout(30000);s.setTcpNoDelay(true);DataInputStream in=new DataInputStream(new BufferedInputStream(s.getInputStream(),CHUNK));DataOutputStream out=new DataOutputStream(new BufferedOutputStream(s.getOutputStream(),CHUNK));byte[] a,b;
+ public static Session connect(Socket s,byte[] key,boolean server)throws Exception{return connect(s,key,server,30000);}
+ public static Session connect(Socket s,byte[] key,boolean server,int timeout)throws Exception{
+  s.setSoTimeout(timeout);s.setTcpNoDelay(true);DataInputStream in=new DataInputStream(new BufferedInputStream(s.getInputStream(),CHUNK));DataOutputStream out=new DataOutputStream(new BufferedOutputStream(s.getOutputStream(),CHUNK));byte[] a,b;
   if(server){a=random(32);out.writeInt(0x444c3101);out.write(a);out.flush();b=read(in,32);}else{if(in.readInt()!=0x444c3101)throw new IOException("Wrong protocol");a=read(in,32);b=random(32);out.write(b);out.flush();}
   byte[] c=mac(key,utf("DL1/client"),a,b),d=mac(key,utf("DL1/server"),a,b);Session q=new Session(in,out,server?d:c,server?c:d);
   if(server){if(!q.text().equals("hello"))throw new IOException("Authentication failed");q.send("ready");}else{q.send("hello");if(!q.text().equals("ready"))throw new IOException("Authentication failed");}return q;

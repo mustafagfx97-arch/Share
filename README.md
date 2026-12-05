@@ -3,3 +3,6 @@ Replaces the native Wi-Fi Direct and IP stack with Google Nearby Connections (P2
 
 ## 0.6 password pairing
 Choose a unique password of 8–128 characters and enter the exact same password (case-sensitive) on each updated device. Settings > Save & connect. Existing pairing stays active until changed. PBKDF2-HMAC-SHA256 (600,000 iterations, fixed protocol salt, 128-bit derived key) replaces the manually entered hex key; plaintext password is not persisted. Secret-derived service identifiers and HMAC proofs are still susceptible to offline guessing of weak passwords: use a strong unique passphrase, not a reused account password. Nearby point-to-point supports one connected peer at a time. Device testing required.
+
+## 0.7 multi-device selection
+All devices must update. Existing v0.6 passwords are retained. Nearby P2P_CLUSTER replaces one-to-one strategy. Each endpoint authenticates independently and stays connected while others join or disconnect. Share always displays currently authenticated devices; a transfer targets only the selected device ID, and acknowledgements are checked against that endpoint. Cluster may have lower throughput than point-to-point. Real three-device testing required; no speed guarantee.

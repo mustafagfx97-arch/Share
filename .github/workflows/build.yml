@@ -51,5 +51,15 @@ jobs:
         with:
           gradle-version: '8.9'
       - run: gradle :app:assembleDebug
+      - name: Enable KVM on hosted runner
+        run: sudo chown "$(whoami)" /dev/kvm
       - name: Android 15 UI, service and reinstall smoke test
-        run: bash tests/avd.sh
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-boot-timeout: 300
+          script: bash tests/avd.sh

@@ -1,11 +1,31 @@
-# DirectLink 0.5
-Replaces the native Wi-Fi Direct and IP stack with Google Nearby Connections (P2P_POINT_TO_POINT). Both phones need Google Play services, Bluetooth, Wi-Fi and runtime permissions. Same private pairing key on both phones. Uses secret-derived service ID plus HMAC proof bound to Nearby's raw authentication token before file exchange. Streams files into Downloads/DirectLink and acknowledges only after saving. SDK automatically chooses and upgrades transport; Wi-Fi Direct and speed are not guaranteed. Experimental: build and existing protocol unit tests are not on-device Nearby testing. No IP, no sender/receiver configuration. Update both phones.
+# DirectLink 1.0 RC1
 
-## 0.6 password pairing
-Choose a unique password of 8–128 characters and enter the exact same password (case-sensitive) on each updated device. Settings > Save & connect. Existing pairing stays active until changed. PBKDF2-HMAC-SHA256 (600,000 iterations, fixed protocol salt, 128-bit derived key) replaces the manually entered hex key; plaintext password is not persisted. Secret-derived service identifiers and HMAC proofs are still susceptible to offline guessing of weak passwords: use a strong unique passphrase, not a reused account password. Nearby point-to-point supports one connected peer at a time. Device testing required.
+Personal Android file sharing for Android 10 and later. This is a release candidate pending a three-phone field test. No cloud, accounts, Nearby SDK or Bluetooth file transport. The receiving service advertises over BLE. The selected phone hosts a temporary Wi-Fi Direct group and receives an encrypted TCP stream. There is an explicit shared Wi-Fi mode for an existing network.
 
-## 0.7 multi-device selection
-All devices must update. Existing v0.6 passwords are retained. Nearby P2P_CLUSTER replaces one-to-one strategy. Each endpoint authenticates independently and stays connected while others join or disconnect. Share always displays currently authenticated devices; a transfer targets only the selected device ID, and acknowledgements are checked against that endpoint. Cluster may have lower throughput than point-to-point. Real three-device testing required; no speed guarantee.
+## First use
 
-## 0.8 Wi-Fi Direct only
-Nearby cluster is used only for discovery and authenticated control offers. Selecting a recipient negotiates a temporary password-protected P2P group, pauses Nearby discovery, and creates an authenticated TCP socket bound to the actual Wi-Fi Direct interface. Prefers 5 GHz with auto-band fallback. No file bytes over Nearby/Bluetooth. One active direct transfer per device; other peers rediscover after cleanup. Existing passwords remain. Update all devices. Android may require user approval or reject concurrent P2P operations; real device tests required.
+1. Install the **signed** candidate on all phones. Keep v0.8 installed if desired, and stop its receiver to avoid radio contention. Look for **DirectLink 1.0**. Old and new versions cannot exchange files.
+2. On each phone enter a distinct name and the same strong, private 8–128 character pairing password. Choose Save and enable receiver. Grant Nearby devices, allow notifications and leave Bluetooth and Wi-Fi on. Android 10–12 also need location permission for discovery. If scanning or Wi-Fi approval fails, check the system Location switch.
+3. Press Home on the receivers. In Files, select one or more files, choose Share → DirectLink 1.0 and tap the recipient. Match the six-character suffix on Devices when names coincide. A Wi-Fi approval prompt may appear on the sender. Approve the temporary network only during your own transfer.
+4. Use Received for open, consent-based APK installation, share and delete. Files are in internal storage under Download/DirectLink. Show folder opens the Android picker. History is local. Removing a file leaves its history entry until cleared.
+
+Anyone who knows the password belongs to the trusted group and can send files without another prompt. Use synthetic data for evaluation. Keep private clinical files out of the test.
+
+## If a phone goes missing
+
+Check the receiver notification, permissions and both radios. On Pixel, if a locked receiver repeatedly disappears, check Settings → Apps → DirectLink 1.0 → App battery usage, allow background usage and select Unrestricted if available. On Honor, search Settings for App launch, disable Manage automatically for DirectLink 1.0 and enable Auto-launch, Secondary launch and Run in background. If it still stops, check Battery optimization. Menu wording varies. Extra battery use is possible. After force-stop, reopen the app once. Reboot recovery requires first unlock and an enabled receiver.
+
+Refresh discovery restarts the Bluetooth service. If hosting fails, disconnect other P2P groups and enable automatic band on the receiver. The sender first tries a native join and can then ask Android to connect as a Wi-Fi client. To start with this prompt enable Android Wi-Fi approval. If both devices are already on one Wi-Fi subnet you can select shared Wi-Fi only on the sender. Guest isolation, VPN policies and multicast/radio restrictions vary. There is no downgrade to a Bluetooth stream.
+
+## Build and signing
+
+- Use JDK 17, Gradle 8.9, Android SDK 35, AGP 8.7.3. Run `bash tests/run.sh` and `gradle :app:assembleRelease`. The Actions artifact is intentionally unsigned. Install the signed delivery.
+- Sign offline with Android Build Tools on PATH and `DIRECTLINK_KEYS` pointing to the private directory containing directlink.p12 and store.pass. Run `bash tools/sign.sh`. It verifies the pinned public certificate before copying the APK. Future updates must retain application ID com.directlink.personal, use the same key and increase versionCode. Update the workflow version assertion when incrementing it. Keep the signing backup private and separate from this repository.
+- The v0.8 private key was never saved by Actions. Its certificate cannot sign an update. The separate package protects the old installation and its data. Android isolates settings and scoped downloads across package IDs. Re-enter the password on each phone. Browse old downloads through Files. The password derivation remains compatible. The legacy preferences reader only applies when an installation already owns those preferences.
+
+## Engineering records
+
+- [History and diagnostic findings](docs/AUDIT.md)
+- [Transport design and Windows protocol](PROTOCOL.md)
+- [Validation and reproducible ADB checks](docs/TESTS.md)
+- [Original v0.8](https://github.com/mustafagfx97-arch/Share/tree/archive/v0.8)

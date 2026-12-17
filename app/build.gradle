@@ -3,7 +3,7 @@ android {
     namespace 'com.directlink'
     compileSdk 35
     defaultConfig {
-        applicationId 'com.directlink'
+        applicationId 'com.directlink.personal'
         minSdk 29
         targetSdk 35
         versionCode 100
@@ -13,6 +13,4 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    // Non-debuggable update candidate, using the existing installation identity.
-    buildTypes { release { signingConfig signingConfigs.debug } }
 }

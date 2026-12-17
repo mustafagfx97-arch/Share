@@ -6,3 +6,6 @@ Choose a unique password of 8–128 characters and enter the exact same password
 
 ## 0.7 multi-device selection
 All devices must update. Existing v0.6 passwords are retained. Nearby P2P_CLUSTER replaces one-to-one strategy. Each endpoint authenticates independently and stays connected while others join or disconnect. Share always displays currently authenticated devices; a transfer targets only the selected device ID, and acknowledgements are checked against that endpoint. Cluster may have lower throughput than point-to-point. Real three-device testing required; no speed guarantee.
+
+## 0.8 Wi-Fi Direct only
+Nearby cluster is used only for discovery and authenticated control offers. Selecting a recipient negotiates a temporary password-protected P2P group, pauses Nearby discovery, and creates an authenticated TCP socket bound to the actual Wi-Fi Direct interface. Prefers 5 GHz with auto-band fallback. No file bytes over Nearby/Bluetooth. One active direct transfer per device; other peers rediscover after cleanup. Existing passwords remain. Update all devices. Android may require user approval or reject concurrent P2P operations; real device tests required.

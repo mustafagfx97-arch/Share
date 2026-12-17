@@ -5,7 +5,7 @@ public class MainActivity extends Activity {
  static int dp(Context c,int n){return Ui.d(c,n);}
  static TextView text(Context c,String s,int size){return Ui.text(c,s,size,Ui.FG,false);}
  static Button button(Context c,String s,Runnable r){return Ui.button(c,s,false,r);}
- public void onCreate(Bundle b){super.onCreate(b);root=Ui.screen(this);Ui.add(root,Ui.tag(this,"DIRECTLINK  /  07"),0);Ui.add(root,Ui.title(this,"DirectLink",36),6);Ui.add(root,Ui.caption(this,"Your private nearby connection."),4);
+ public void onCreate(Bundle b){super.onCreate(b);root=Ui.screen(this);Ui.add(root,Ui.tag(this,"DIRECTLINK  /  08"),0);Ui.add(root,Ui.title(this,"DirectLink",36),6);Ui.add(root,Ui.caption(this,"Private discovery. Wi-Fi Direct transfers."),4);
  LinearLayout hero=Ui.hero(this);Ui.add(hero,Ui.tag(this,"CONNECTION"),0);state=Ui.title(this,"Connecting…",24);Ui.add(hero,state,9);devices=Ui.column(this);Ui.add(hero,devices,10);Ui.add(root,hero,18);
  Ui.add(root,Ui.button(this,"↗  Send files",true,()->startActivity(new Intent(this,LocalSendActivity.class).setAction(Intent.ACTION_VIEW))),18);Ui.add(root,Ui.button(this,"↓  Received files",false,()->startActivity(new Intent(this,FilesActivity.class))),9);Ui.add(root,Ui.button(this,"▣  Send an app",false,this::apps),9);Ui.add(root,Ui.button(this,"Connect phone",false,()->startActivity(new Intent(this,DirectActivity.class))),16);Ui.add(root,Ui.button(this,"Settings",false,this::setup),9);
  if(Config.enabled(this)){try{Config.start(this);ensurePermission();}catch(Exception ignored){}}else setup();if(getIntent().getBooleanExtra("setup",false)&&Config.enabled(this))setup();}

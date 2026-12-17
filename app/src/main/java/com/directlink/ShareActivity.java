@@ -1,25 +1,28 @@
 package com.directlink;
-import android.app.*;import android.content.*;import android.content.pm.*;import android.net.Uri;import android.os.*;import android.provider.OpenableColumns;import android.database.Cursor;import android.view.WindowManager;import android.widget.*;import java.util.*;import java.io.*;import java.net.*;
-public class ShareActivity extends Activity {
- LinearLayout root;TextView info;ProgressBar progress;final List<Item> items=new ArrayList<>();volatile Socket active;volatile boolean canceled;boolean busy;String preferred;Handler h=new Handler(Looper.getMainLooper());
- static class Item{Uri uri;File file;byte[] bytes;String name;long size=-1;InputStream open(Context c)throws IOException{if(file!=null)return new FileInputStream(file);if(bytes!=null)return new ByteArrayInputStream(bytes);return c.getContentResolver().openInputStream(uri);}}
- public void onCreate(Bundle b){super.onCreate(b);root=Ui.screen(this);Intent i=getIntent();preferred=i.getStringExtra(Intent.EXTRA_SHORTCUT_ID);if(preferred==null)preferred=i.getStringExtra("device");if(!Config.enabled(this)){new AlertDialog.Builder(this).setMessage("Open DirectLink and pair your devices first. Enable always-on receiving.").setPositiveButton("Open setup",(d,w)->{startActivity(new Intent(this,MainActivity.class));finish();}).setNegativeButton("Cancel",(d,w)->finish()).show();return;}
- try{Config.start(this);if(Intent.ACTION_SEND.equals(i.getAction())){Uri u=i.getParcelableExtra(Intent.EXTRA_STREAM);if(u!=null)add(u);else if(i.getCharSequenceExtra(Intent.EXTRA_TEXT)!=null){Item t=new Item();t.name="shared-text.txt";t.bytes=i.getCharSequenceExtra(Intent.EXTRA_TEXT).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);t.size=t.bytes.length;items.add(t);}}
- else if(Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())){ArrayList<Uri> list=i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);if(list!=null)for(Uri u:list)add(u);}
- else if(this instanceof LocalSendActivity && i.getStringExtra("apkPackage")!=null){ApplicationInfo a=getPackageManager().getApplicationInfo(i.getStringExtra("apkPackage"),0);if(a.splitSourceDirs!=null&&a.splitSourceDirs.length>0)throw new IOException("Split APK not supported");Item t=new Item();t.file=new File(a.sourceDir);t.name=Wire.safeName(a.loadLabel(getPackageManager()).toString())+".apk";t.size=t.file.length();items.add(t);}
- if(items.isEmpty()&&i.getClipData()!=null)for(int j=0;j<i.getClipData().getItemCount();j++){Uri u=i.getClipData().getItemAt(j).getUri();if(u!=null)add(u);}
- if(items.isEmpty()&&Intent.ACTION_VIEW.equals(i.getAction())){Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);startActivityForResult(pick,2);return;}if(items.isEmpty())throw new IOException("No readable files supplied");choose(true);
- }catch(Exception e){error(e);}}
- void add(Uri u)throws IOException{if(!"content".equals(u.getScheme()))throw new IOException("Only shared content URIs are supported");Item t=new Item();t.uri=u;t.name="file";try(Cursor c=getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE},null,null,null)){if(c!=null&&c.moveToFirst()){if(!c.isNull(0))t.name=c.getString(0);if(!c.isNull(1))t.size=c.getLong(1);}}catch(Exception ignored){}items.add(t);}
- protected void onActivityResult(int r,int result,Intent data){super.onActivityResult(r,result,data);if(r==7){choose(true);return;}if(r!=2)return;if(result!=RESULT_OK||data==null){finish();return;}try{if(data.getClipData()!=null)for(int j=0;j<data.getClipData().getItemCount();j++)add(data.getClipData().getItemAt(j).getUri());else if(data.getData()!=null)add(data.getData());if(items.isEmpty())throw new IOException("No files selected");choose(true);}catch(Exception e){error(e);}}
- boolean waiting;volatile FastLink.Job job;LinearLayout choices;TextView connectionState;
- void choose(boolean ignored){waiting=false;root.removeAllViews();Ui.add(root,Ui.tag(this,"DIRECTLINK"),0);Ui.add(root,Ui.title(this,"Send to…",32),8);LinearLayout file=Ui.card(this);Ui.add(file,Ui.title(this,items.get(0).name,17),0);Ui.add(file,Ui.caption(this,items.size()+" file(s) selected"),6);Ui.add(root,file,16);Ui.section(root,"Choose a device");connectionState=Ui.caption(this,"");Ui.add(root,connectionState,7);choices=Ui.column(this);Ui.add(root,choices,6);Ui.add(root,Ui.button(this,"Connection settings",false,()->{waiting=false;startActivityForResult(new Intent(this,DirectActivity.class),7);}),18);Ui.add(root,Ui.button(this,"Cancel",false,this::finish),8);waiting=true;h.removeCallbacks(refreshChoices);h.post(refreshChoices);}
- String rendered="";
- final Runnable refreshChoices=new Runnable(){public void run(){if(!waiting||busy||isFinishing()||choices==null)return;List<NearLink.Device> list=NearLink.devices();connectionState.setText(list.isEmpty()?NearLink.state:list.size()+" available device(s)");String sig="";for(NearLink.Device d:list)sig+=d.id+"|"+d.name+";";if(!sig.equals(rendered)||choices.getChildCount()==0){rendered=sig;choices.removeAllViews();for(NearLink.Device d:list){String label=d.name+"  •  Online";if(list.stream().filter(x->x.name.equals(d.name)).count()>1)label=d.name+" ("+d.id.substring(0,4)+")  •  Online";Ui.add(choices,Ui.button(ShareActivity.this,label,true,()->send(d.id)),9);}}h.postDelayed(this,1000);}};
- void send(String remote){NearLink.Device selected=NearLink.device(remote);if(busy||selected==null){if(!busy)choose(false);return;}FastLink link=FastLink.instance;if(link==null){error(new IOException("Wi-Fi Direct service not ready"));return;}waiting=false;h.removeCallbacks(refreshChoices);busy=true;canceled=false;String dest=selected.name;root.removeAllViews();Ui.add(root,Ui.tag(this,"WI-FI DIRECT ONLY"),0);Ui.add(root,Ui.title(this,"Sending to "+dest,30),9);LinearLayout card=Ui.hero(this);info=Ui.title(this,"Preparing direct link…",20);Ui.add(card,info,0);TextView route=Ui.caption(this,"No Bluetooth file fallback");Ui.add(card,route,9);progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(1000);progress.setIndeterminate(true);Ui.styleProgress(progress);Ui.add(card,progress,16);Ui.add(root,card,20);Ui.add(root,Ui.button(this,"Cancel transfer",false,()->{canceled=true;FastLink.Job j=job;if(j!=null)j.cancel("Canceled");}),18);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
- try{job=link.offer(remote);}catch(Exception e){busy=false;getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);error(e);return;}final FastLink.Job j=job;final Runnable statusTick=new Runnable(){public void run(){if(!busy||isFinishing()||job!=j)return;route.setText(j.status);h.postDelayed(this,500);}};h.post(statusTick);
- new Thread(()->{int sent=0;Exception failure=null;try{link.connectSender(j);for(Item item:items){j.check();if(canceled)throw new IOException("Canceled");try(InputStream in=item.open(this)){if(in==null)throw new IOException("Cannot open file");long start=System.nanoTime();final int index=sent+1;final long[] last={0};link.sendFile(j,item.name,item.size,in,n->{long now=System.nanoTime();if(now-last[0]<200000000)return;last[0]=now;double speed=n/1e6/Math.max(.001,(now-start)/1e9);h.post(()->{if(isFinishing())return;info.setText(String.format(Locale.US,"%d/%d  •  %s\n\n%.1f MB  •  %.2f MB/s",index,items.size(),item.name,n/1e6,speed));progress.setIndeterminate(item.size<=0);if(item.size>0)progress.setProgress((int)Math.min(999,n*1000.0/item.size));});});}sent++;}link.complete(j);}catch(Exception e){failure=e;}finally{link.release(j);job=null;final int count=sent;final Exception err=failure;h.post(()->{busy=false;h.removeCallbacks(statusTick);getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);if(isFinishing())return;if(err==null){progress.setIndeterminate(false);progress.setProgress(1000);info.setText("✓ "+count+" file(s) saved on "+dest);route.setText(FastLink.band(j.frequency));root.removeViewAt(root.getChildCount()-1);Ui.add(root,Ui.button(this,"Done",true,this::finish),18);}else{progress.setIndeterminate(false);info.setText("Direct transfer stopped");route.setText(FastLink.message(err));new AlertDialog.Builder(this).setTitle("Wi-Fi Direct unavailable").setMessage(count+" file(s) saved. "+FastLink.message(err)+"\nNo files were sent via Bluetooth.").setPositiveButton("Choose device",(d,w)->choose(false)).setNegativeButton("Close",(d,w)->finish()).show();}});}}).start();}
- void error(Exception e){new AlertDialog.Builder(this).setTitle("DirectLink").setMessage(String.valueOf(e.getMessage())).setPositiveButton("Close",(d,w)->finish()).show();}
- @Override public void onBackPressed(){waiting=false;if(busy){new AlertDialog.Builder(this).setMessage("Cancel current transfer?").setPositiveButton("Cancel",(d,w)->{canceled=true;if(job!=null)job.cancel("Canceled");finish();}).setNegativeButton("Keep sending",null).show();}else super.onBackPressed();}
- @Override protected void onDestroy(){waiting=false;h.removeCallbacks(refreshChoices);if(busy){canceled=true;if(job!=null)job.cancel("Canceled");}super.onDestroy();}
+
+import android.content.*;
+import android.net.Uri;
+import android.os.*;
+import java.util.*;
+
+public class ShareActivity extends MainActivity {
+    @Override public void onCreate(Bundle b){
+        super.onCreate(b);
+        try{
+            Intent i=getIntent();
+            LinkedHashSet<Uri> set=new LinkedHashSet<>();
+            if(Intent.ACTION_SEND.equals(i.getAction())) {
+                Uri u=i.getParcelableExtra(Intent.EXTRA_STREAM);
+                if(u!=null)set.add(u);
+            }else if(Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())){
+                ArrayList<Uri> list=i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+                if(list!=null)set.addAll(list);
+            }else{finish();return;}
+            addClip(i,set);
+            for(Uri u:set)if(u==null||!"content".equals(u.getScheme())
+                    ||checkUriPermission(u,android.os.Process.myPid(),android.os.Process.myUid(),Intent.FLAG_GRANT_READ_URI_PERMISSION)!=0)
+                throw new SecurityException();
+            select(set);
+        }catch(Exception e){Ui.toast(this,"Share readable files or use the Send tab.");finish();}
+    }
 }

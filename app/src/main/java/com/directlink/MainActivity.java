@@ -1,44 +1,234 @@
 package com.directlink;
-import android.app.*;import android.content.*;import android.content.pm.*;import android.os.*;import android.provider.Settings;import android.view.*;import android.widget.*;import android.net.Uri;import java.util.*;
-public class MainActivity extends Activity {
- LinearLayout root,devices;TextView state;EditText name,key;Handler h=new Handler(Looper.getMainLooper());boolean shown=false;
- static int dp(Context c,int n){return Ui.d(c,n);}
- static TextView text(Context c,String s,int size){return Ui.text(c,s,size,Ui.FG,false);}
- static Button button(Context c,String s,Runnable r){return Ui.button(c,s,false,r);}
- public void onCreate(Bundle b){super.onCreate(b);root=Ui.screen(this);Ui.add(root,Ui.tag(this,"DIRECTLINK  /  08"),0);Ui.add(root,Ui.title(this,"DirectLink",36),6);Ui.add(root,Ui.caption(this,"Private discovery. Wi-Fi Direct transfers."),4);
- LinearLayout hero=Ui.hero(this);Ui.add(hero,Ui.tag(this,"CONNECTION"),0);state=Ui.title(this,"Connecting…",24);Ui.add(hero,state,9);devices=Ui.column(this);Ui.add(hero,devices,10);Ui.add(root,hero,18);
- Ui.add(root,Ui.button(this,"↗  Send files",true,()->startActivity(new Intent(this,LocalSendActivity.class).setAction(Intent.ACTION_VIEW))),18);Ui.add(root,Ui.button(this,"↓  Received files",false,()->startActivity(new Intent(this,FilesActivity.class))),9);Ui.add(root,Ui.button(this,"▣  Send an app",false,this::apps),9);Ui.add(root,Ui.button(this,"Connect phone",false,()->startActivity(new Intent(this,DirectActivity.class))),16);Ui.add(root,Ui.button(this,"Settings",false,this::setup),9);
- if(Config.enabled(this)){try{Config.start(this);ensurePermission();}catch(Exception ignored){}}else setup();if(getIntent().getBooleanExtra("setup",false)&&Config.enabled(this))setup();}
- void setup(){
-  final boolean saved=Config.enabled(this);
-  LinearLayout panel=Ui.column(this);panel.setPadding(Ui.d(this,20),0,Ui.d(this,20),0);
-  Ui.add(panel,Ui.caption(this,"Choose one password and enter it on all your devices. Case-sensitive. No IP address or long pairing key."),4);
-  Ui.add(panel,Ui.caption(this,"Device name"),12);name=new EditText(this);name.setSingleLine(true);name.setText(Config.name(this));Ui.styleInput(name);Ui.add(panel,name,6);
-  Ui.add(panel,Ui.caption(this,"Your pairing password (8+ characters)"),12);key=new EditText(this);key.setSingleLine(true);key.setInputType(129);key.setHint(saved?"Enter new password or leave unchanged":"Choose your password");Ui.styleInput(key);Ui.add(panel,key,6);shown=false;
-  Ui.add(panel,Ui.button(this,"Show / hide password",false,()->{shown=!shown;key.setInputType(shown?145:129);key.setSelection(key.length());}),7);
-  Ui.add(panel,Ui.caption(this,"Use a unique, memorable password. Avoid common passwords or your account passwords."),8);
-  Ui.add(panel,Ui.button(this,"Battery settings",false,()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))),10);
-  ScrollView scroll=new ScrollView(this);scroll.addView(panel);
-  AlertDialog dlg=new AlertDialog.Builder(this).setTitle("Pair your devices").setView(scroll).setPositiveButton("Save & connect",null).setNegativeButton("Close",null).create();
-  dlg.setOnShowListener(v->dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{
-    String password=key.getText().toString(),n=name.getText().toString().trim();
-    if(n.isEmpty()||n.length()>40){Ui.toast(this,"Enter a device name (1–40 characters)");return;}
-    if((!saved||!password.isEmpty())&&(password.length()<PairPassword.MIN||password.length()>PairPassword.MAX||password.trim().isEmpty())){Ui.toast(this,"Choose a password of 8–128 characters");return;}
-    Button save=dlg.getButton(AlertDialog.BUTTON_POSITIVE);save.setEnabled(false);save.setText("Connecting…");dlg.setCancelable(false);dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
-    new Thread(()->{try{
-      String derived=password.isEmpty()&&saved?Config.key(this):PairPassword.derive(password);
-      h.post(()->{if(isFinishing()||isDestroyed())return;try{
-        boolean changed=!derived.equals(Config.key(this));
-        if(changed){Config.p(this).edit().remove("peers").remove("p2p_peer_address").remove("p2p_peer_id").apply();Config.shortcuts(this);}
-        Config.p(this).edit().putString("key",derived).putString("name",n).putBoolean("enabled",true).apply();
-        if(NearLink.instance!=null)NearLink.instance.restart();Config.start(this);ensurePermission();refresh();key.setText("");dlg.dismiss();
-      }catch(Exception e){save.setEnabled(true);save.setText("Save & connect");dlg.setCancelable(true);dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);Ui.toast(this,String.valueOf(e.getMessage()));}});
-    }catch(Exception e){h.post(()->{if(isFinishing()||isDestroyed())return;save.setEnabled(true);save.setText("Save & connect");dlg.setCancelable(true);dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);Ui.toast(this,String.valueOf(e.getMessage()));});}}).start();
-  }));dlg.show();
- }
- void ensurePermission(){String[] missing=NearLink.missing(this);if(missing.length>0){requestPermissions(missing,22);return;}if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PackageManager.PERMISSION_GRANTED&&!Config.p(this).getBoolean("asked_notifications",false)){Config.p(this).edit().putBoolean("asked_notifications",true).apply();requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},1);}}
- public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==22&&NearLink.missing(this).length==0){if(NearLink.instance!=null)NearLink.instance.restart();ensurePermission();}}
- void apps(){List<ResolveInfo> list=getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0);ArrayList<ApplicationInfo> apps=new ArrayList<>();HashSet<String> seen=new HashSet<>();for(ResolveInfo r:list)if(seen.add(r.activityInfo.packageName))apps.add(r.activityInfo.applicationInfo);apps.sort(Comparator.comparing(a->a.loadLabel(getPackageManager()).toString().toLowerCase(Locale.ROOT)));String[] labels=new String[apps.size()];for(int j=0;j<labels.length;j++)labels[j]=apps.get(j).loadLabel(getPackageManager()).toString();new AlertDialog.Builder(this).setTitle("Choose installed application").setItems(labels,(d,j)->{ApplicationInfo a=apps.get(j);if(a.splitSourceDirs!=null&&a.splitSourceDirs.length>0){new AlertDialog.Builder(this).setMessage("This app uses split APKs. Sending its base APK alone would not install correctly; split export is not supported in this version.").setPositiveButton("OK",null).show();return;}startActivity(new Intent(this,LocalSendActivity.class).setAction(Intent.ACTION_VIEW).putExtra("apkPackage",a.packageName));}).show();}
- void refresh(){List<NearLink.Device> list=NearLink.devices();state.setText(!Config.enabled(this)?"Not set up":list.isEmpty()?"Not connected":"● "+list.size()+" connected");devices.removeAllViews();if(list.isEmpty())Ui.add(devices,Ui.caption(this,NearLink.state),0);for(NearLink.Device d:list)Ui.add(devices,Ui.text(this,"●  "+d.name,16,Ui.ACCENT,true),7);}
- Runnable tick=new Runnable(){public void run(){refresh();h.postDelayed(this,2000);}};protected void onResume(){super.onResume();Config.shortcuts(this);h.post(tick);}protected void onPause(){h.removeCallbacks(tick);super.onPause();}
+
+import android.Manifest;
+import android.app.*;
+import android.content.*;
+import android.net.Uri;
+import android.os.*;
+import android.provider.Settings;
+import android.text.*;
+import android.view.*;
+import android.widget.*;
+import java.util.*;
+import static com.directlink.Ui.*;
+
+public class MainActivity extends LibraryActivity {
+    static final String[] TABS={"Devices","Send","Received","History","Settings"};
+    final Handler h=new Handler(Looper.getMainLooper());
+    final ArrayList<Downloads.Item> selection=new ArrayList<>();
+    LinearLayout root,nav,devices;
+    ScrollView scroll;
+    TextView line,detail;
+    ProgressBar bar;
+    String listKey="",selectedId;
+    int tab;
+    boolean saving,loading;
+    public void onCreate(Bundle b){
+        super.onCreate(b);
+        getWindow().setNavigationBarColor(CARD);
+        LinearLayout frame=column(this);frame.setBackgroundColor(BG);
+        scroll=new ScrollView(this);root=column(this);
+        root.setPadding(d(this,20),d(this,26),d(this,20),d(this,32));scroll.addView(root);
+        frame.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        nav=new LinearLayout(this);nav.setBackgroundColor(CARD);
+        nav.setPadding(0,d(this,12),0,d(this,12));frame.addView(nav);
+        setContentView(frame);
+        page(this instanceof ShareActivity?1:getIntent().getBooleanExtra("setup",false)?4:Config.paired(this)?0:4);
+        if(this instanceof ShareActivity)nav.setVisibility(View.GONE);
+    }
+    protected void onResume(){
+        super.onResume();LinkService.show(true);
+        if(Config.enabled(this)&&LinkService.live==null)enable();
+        if(tab==2)load();
+        h.post(pulse);
+    }
+    protected void onPause(){super.onPause();LinkService.show(false);h.removeCallbacks(pulse);}
+    void enable(){
+        try{Config.start(this);}catch(Exception e){toast(this,"Open Android app settings and allow background use.");}
+    }
+    void page(int index){
+        tab=index;listKey="";root.removeAllViews();nav.removeAllViews();scroll.scrollTo(0,0);
+        int[] icons={R.drawable.devices,R.drawable.send,R.drawable.received,R.drawable.history,R.drawable.settings};
+        for(int k=0;k<TABS.length;k++){
+            int dest=k;
+            LinearLayout cell=column(this);cell.setGravity(Gravity.CENTER);
+            ImageView icon=new ImageView(this);icon.setImageResource(icons[k]);icon.setColorFilter(k==tab?ACCENT:MUTED);
+            if(k==tab)icon.setBackground(shape(this,0xff1c4648,18,0));
+            cell.addView(icon,d(this,50),d(this,32));icon.setPadding(0,d(this,5),0,d(this,5));
+            cell.addView(text(this,TABS[k],11,k==tab?ACCENT:MUTED,k==tab));
+            cell.setOnClickListener(v->page(dest));nav.addView(cell,new LinearLayout.LayoutParams(0,-2,1));
+        }
+        add(root,tag(this,"DIRECTLINK    /    1.0 RC"),0);
+        add(root,title(this,TABS[index],32),6);
+        if(tab==2){library(root);return;}
+        if(tab==3){
+            add(root,caption(this,Config.p(this).getString("history","No transfers yet.")),18);
+            add(root,button(this,"Clear history",false,()->{Config.p(this).edit().remove("history").apply();page(3);}),16);return;
+        }
+        if(tab==4){settings();return;}
+        LinearLayout hero=hero(this);
+        line=title(this,"",19);detail=caption(this,"");
+        add(hero,line,0);add(hero,detail,8);
+        bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(1000);
+        styleProgress(bar);add(hero,bar,14);
+        add(root,hero,20);
+        devices=column(this);add(root,devices,8);update();
+    }
+    final Runnable pulse=new Runnable(){public void run(){if(tab<=1)update();h.postDelayed(this,400);}};
+    void update(){
+        LinkService s=LinkService.live;
+        Job j=s==null?null:s.job;
+        Radio radio=s==null?null:s.radio;
+        List<Radio.Peer> peers=radio==null?Collections.emptyList():radio.peers();
+        bar.setVisibility(j==null?View.GONE:View.VISIBLE);
+        if(j!=null){
+            line.setText(j.phase+"\n"+j.peer);
+            detail.setText(j.transport+(j.established>0?"  ·  setup "+(j.established-j.started)+" ms":"")+"\n"+j.file+"\n"+j.stats());
+            bar.setIndeterminate(j.size<=0);
+            if(j.size>0)bar.setProgress((int)(j.bytes*1000/j.size));
+        }else{
+            line.setText(LinkService.state);
+            detail.setText(LinkService.last.isEmpty()?Config.name(this)+"  ·  "+Config.id(this).substring(0,6)
+                +"\n"+(Config.p(this).getBoolean("lan",false)?"Shared Wi-Fi":"Wi-Fi Direct"):LinkService.last);
+        }
+        String key=tab+"/"+j+"/"+LinkService.state+"/"+selection.size()+"/"+loading+"/"+LinkService.last;
+        for(Radio.Peer p:peers)key+=p.id+p.name+p.device.getAddress();
+        if(key.equals(listKey))return;
+        listKey=key;devices.removeAllViews();
+        if(j!=null){
+            add(devices,button(this,"Cancel transfer",false,()->j.cancel("Canceled")),8);return;
+        }
+        if(!Config.enabled(this)||Config.missing(this).length>0){
+            add(devices,button(this,"Set up DirectLink",true,()->startActivity(new Intent(this,MainActivity.class).putExtra("setup",true))),12);
+            if(!(this instanceof ShareActivity))devices.getChildAt(0).setOnClickListener(v->page(4));return;
+        }
+        if(tab==1){
+            if(loading){add(devices,caption(this,"Reading file details…"),16);return;}
+            if(!selection.isEmpty()){
+                String summary=selection.get(0).name+(selection.size()>1?"  + "+(selection.size()-1)+" more":"");
+                add(devices,title(this,summary,16),14);
+            }
+            if(!(this instanceof ShareActivity))add(devices,button(this,selection.isEmpty()?"Choose files":"Change files",selection.isEmpty(),this::pick),12);
+            if(selection.isEmpty())return;
+        }
+        section(devices,tab==0?"Your devices":"Send to");
+        if(peers.isEmpty())add(devices,caption(this,"Looking for devices with the same password. Check Bluetooth and the receiver notification."),10);
+        for(Radio.Peer p:peers)add(devices,button(this,p.label(),tab==1,()->{
+            if(tab==0){selectedId=p.id;pick();}
+            else send(p);
+        }),10);
+        add(devices,button(this,"Refresh discovery",false,()->{
+            try{startForegroundService(new Intent(this,LinkService.class).setAction("retry"));}
+            catch(Exception e){toast(this,"Restart the receiver from Settings.");}
+        }),18);
+        if(this instanceof ShareActivity)add(devices,button(this,"Done",false,this::finish),10);
+    }
+    void send(Radio.Peer peer){
+        LinkService service=LinkService.live;
+        if(service==null||service.radio==null||selection.isEmpty()||!service.radio.online.containsKey(peer.id)){
+            toast(this,"Device offline. Refresh and try again.");return;
+        }
+        if(!service.reserve(new Job(service,peer,selection)))toast(this,"Another transfer is active.");
+        update();
+    }
+    void pick(){
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true),51);
+    }
+    static void addClip(Intent i,Set<Uri> out){
+        if(i.getClipData()!=null)for(int n=0;n<i.getClipData().getItemCount();n++){
+            Uri u=i.getClipData().getItemAt(n).getUri();if(u!=null)out.add(u);
+        }
+    }
+    void select(Set<Uri> incoming){
+        if(incoming.isEmpty()){toast(this,"No files selected.");return;}
+        String auto=selectedId;selectedId=null;loading=true;selection.clear();page(1);
+        new Thread(()->{
+            ArrayList<Downloads.Item> parsed=new ArrayList<>();
+            try{for(Uri uri:incoming)parsed.add(new Downloads.Item(this,uri));}
+            catch(Exception e){parsed.clear();}
+            runOnUiThread(()->{
+                if(isDestroyed())return;
+                loading=false;selection.addAll(parsed);listKey="";
+                if(parsed.isEmpty()){toast(this,"Unable to read the selection.");return;}
+                if(tab==1)update();
+                LinkService s=LinkService.live;
+                if(auto!=null&&tab==1&&s!=null&&s.radio!=null){
+                    Radio.Peer p=s.radio.online.get(auto);if(p!=null)send(p);
+                }
+            });
+        }).start();
+    }
+    protected void onActivityResult(int code,int result,Intent i){
+        super.onActivityResult(code,result,i);
+        if(code==51&&result==RESULT_OK&&i!=null){
+            LinkedHashSet<Uri> set=new LinkedHashSet<>();
+            if(i.getData()!=null)set.add(i.getData());addClip(i,set);select(set);
+        }else if(code==51)selectedId=null;
+    }
+    void setting(String key,String label){
+        Switch sw=new Switch(this);sw.setText(label);sw.setTextColor(FG);sw.setMinHeight(d(this,52));
+        sw.setChecked(Config.p(this).getBoolean(key,false));
+        sw.setOnCheckedChangeListener((v,on)->Config.p(this).edit().putBoolean(key,on).apply());
+        add(root,sw,4);
+    }
+    void settings(){
+        add(root,caption(this,"Use one long, unique password across all your devices. Anyone with it can send you files."),10);
+        EditText name=new EditText(this),pw=new EditText(this);
+        styleInput(name);styleInput(pw);name.setSingleLine();name.setText(Config.name(this));
+        name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(24)});
+        pw.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);pw.setSaveEnabled(false);
+        pw.setHint(Config.paired(this)?"Leave blank to keep password":"Pairing password · 8–128 characters");
+        add(root,name,14);add(root,pw,10);
+        add(root,button(this,"Save and enable receiver",true,()->{
+            if(saving)return;
+            if(LinkService.live!=null&&LinkService.live.job!=null){toast(this,"Finish the transfer first.");return;}
+            String n=name.getText().toString().trim(),password=pw.getText().toString();
+            if(n.isEmpty()||((!Config.paired(this)||!password.isEmpty())&&(password.trim().isEmpty()||password.length()<8||password.length()>128))){
+                toast(this,"Enter a device name and a password of 8–128 characters.");return;
+            }
+            saving=true;pw.setText("");toast(this,"Saving pairing…");
+            new Thread(()->{
+                try{
+                    if(!password.isEmpty())Config.save(this,Wire.unhex(PairPassword.derive(password)));
+                    Config.p(this).edit().putBoolean("enabled",true).putString("name",n).commit();
+                    runOnUiThread(()->{saving=false;stopService(new Intent(this,LinkService.class));permissions();});
+                }catch(Exception e){runOnUiThread(()->{saving=false;toast(this,"Could not save the pairing key.");});}
+            }).start();
+        }),12);
+        if(Config.enabled(this))add(root,button(this,"Stop receiver",false,()->{
+            Config.p(this).edit().putBoolean("enabled",false).apply();
+            stopService(new Intent(this,LinkService.class));page(4);
+        }),8);
+        section(root,"Connection");
+        setting("chooser","Android Wi-Fi approval on sender");
+        setting("autoBand","Let Android choose the band");
+        setting("lan","Send over existing shared Wi-Fi only");
+        add(root,caption(this,"Default · Wi-Fi Direct, preferably 5 GHz. If joining fails, try Android approval on the sender. Shared Wi-Fi mode skips group creation."),8);
+        section(root,"Background reception");
+        add(root,caption(this,"Keep Bluetooth and Wi-Fi on. If reception stops when locked, allow unrestricted battery use. On Honor, set App launch to manual and enable all three launch options."),8);
+        add(root,button(this,"Android app settings",false,()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))),14);
+        add(root,button(this,"Diagnostics",false,this::diagnostics),8);
+    }
+    void permissions(){
+        List<String> missing=new ArrayList<>(Arrays.asList(Config.missing(this)));
+        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=0)
+            missing.add(Manifest.permission.POST_NOTIFICATIONS);
+        if(!missing.isEmpty())requestPermissions(missing.toArray(new String[0]),17);
+        else{enable();page(0);}
+    }
+    public void onRequestPermissionsResult(int r,String[] p,int[] grants){
+        super.onRequestPermissionsResult(r,p,grants);
+        if(Config.missing(this).length==0){enable();page(0);}
+        else toast(this,"Allow Nearby devices in Android app settings.");
+    }
+    void diagnostics(){
+        String report="DirectLink 1.0 RC · API "+Build.VERSION.SDK_INT+" · "+Build.MANUFACTURER
+            +"\nBattery exemption "+getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())
+            +"\nPermissions missing "+Config.missing(this).length+"\n"+Config.p(this).getString("events","");
+        new AlertDialog.Builder(this).setTitle("Connection events").setMessage(report)
+            .setPositiveButton("Export",(d,w)->startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
+                .setType("text/plain").putExtra(Intent.EXTRA_TEXT,report),"Export diagnostics")))
+            .setNegativeButton("Close",null).show();
+    }
 }

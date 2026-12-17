@@ -1,8 +1,164 @@
 package com.directlink;
-import android.app.*;import android.content.*;import android.os.*;
+
+import android.app.*;
+import android.bluetooth.*;
+import android.content.*;
+import android.net.wifi.WifiManager;
+import android.os.*;
+import java.util.*;
+import java.util.concurrent.*;
+
 public class LinkService extends Service {
- public IBinder onBind(Intent i){return null;}
- public int onStartCommand(Intent i,int flags,int startId){if(!Config.enabled(this)){stopSelf();return START_NOT_STICKY;}NotificationManager nm=getSystemService(NotificationManager.class);nm.createNotificationChannel(new NotificationChannel("link","DirectLink connection",NotificationManager.IMPORTANCE_LOW));nm.createNotificationChannel(new NotificationChannel("files","Received files",NotificationManager.IMPORTANCE_DEFAULT));PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);startForeground(10,new Notification.Builder(this,"link").setSmallIcon(R.drawable.ic_link).setContentTitle("DirectLink").setContentText("Nearby connection active").setContentIntent(open).setOngoing(true).build());if(FastLink.instance==null)try{new FastLink(this);}catch(Exception ignored){}if(NearLink.instance==null)try{NearLink.instance=new NearLink(this);}catch(Exception e){NearLink.state="Nearby unavailable: "+e.getMessage();}return START_STICKY;}
- static void received(Context c,String name){PendingIntent pi=PendingIntent.getActivity(c,1,new Intent(c,FilesActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);c.getSystemService(NotificationManager.class).notify((int)System.nanoTime(),new Notification.Builder(c,"files").setSmallIcon(R.drawable.ic_link).setContentTitle("File received").setContentText(name).setContentIntent(pi).setAutoCancel(true).build());}
- public void onDestroy(){if(FastLink.instance!=null)FastLink.instance.close();if(NearLink.instance!=null)NearLink.instance.close();super.onDestroy();}
+    static volatile LinkService live;
+    static volatile String state="Receiver off";
+    static volatile String last="";
+    static int visible;
+    final Handler main=new Handler(Looper.getMainLooper());
+    final ExecutorService worker=Executors.newSingleThreadExecutor();
+    volatile Radio radio;
+    volatile Job job;
+    volatile boolean stopped;
+    byte[] key;
+    String id,name;
+    int retries;
+    long notified;
+    public IBinder onBind(Intent i){return null;}
+    void log(String event){Config.record(this,"events",event,10000);}
+    Notification notice(String line){
+        PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),
+            PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification.Builder b=new Notification.Builder(this,"link").setSmallIcon(R.drawable.ic_link)
+            .setContentTitle("DirectLink").setContentText(line).setContentIntent(open).setOnlyAlertOnce(true).setOngoing(true);
+        if(job!=null)b.addAction(new Notification.Action.Builder(null,"Cancel",PendingIntent.getService(this,2,
+                new Intent(this,LinkService.class).setAction("cancel"),PendingIntent.FLAG_IMMUTABLE)).build());
+        return b.build();
+    }
+    void status(String s){
+        if(stopped)return;
+        state=s;
+        try{getSystemService(NotificationManager.class).notify(10,notice(s));}catch(Exception ignored){}
+    }
+    final BroadcastReceiver changes=new BroadcastReceiver(){
+        public void onReceive(Context c,Intent i){
+            if(stopped||key==null)return;
+            if(!wifi()&&job!=null)job.cancel("Wi-Fi disconnected. Turn it on and retry.");
+            if(BluetoothAdapter.ACTION_STATE_CHANGED.equals(i.getAction())){
+                if(!bt()&&job!=null&&!job.connected)job.cancel("Bluetooth disconnected during setup.");
+                reset();
+            }else if(job==null)refresh();
+        }
+    };
+    public void onCreate(){
+        super.onCreate();
+        getSystemService(NotificationManager.class).createNotificationChannel(
+            new NotificationChannel("link","Device connection",NotificationManager.IMPORTANCE_LOW));
+        startForeground(10,notice("Starting receiver"));
+        live=this;state="Starting receiver";
+        IntentFilter f=new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED);
+        f.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
+        if(Build.VERSION.SDK_INT>=33)registerReceiver(changes,f,Context.RECEIVER_EXPORTED);
+        else registerReceiver(changes,f);
+        worker.execute(()->{
+            try{
+                Downloads.recover(this);
+                byte[] loaded=Config.load(this);
+                main.post(()->{
+                    if(stopped)return;
+                    key=loaded;id=Config.id(this);name=Config.name(this);
+                    log("service started");reset();main.post(health);
+                });
+            }catch(Exception e){status("Enter your pairing password in Settings.");}
+        });
+    }
+    public int onStartCommand(Intent i,int flags,int startId){
+        if(!Config.enabled(this)){stopSelf();return START_NOT_STICKY;}
+        if(i!=null&&"cancel".equals(i.getAction())){Job j=job;if(j!=null)j.cancel("Canceled");}
+        else if(i!=null&&"retry".equals(i.getAction())&&job==null)reset();
+        return START_STICKY;
+    }
+    boolean bt(){
+        try{return getSystemService(BluetoothManager.class).getAdapter().isEnabled();}
+        catch(Exception e){return false;}
+    }
+    boolean wifi(){return getSystemService(WifiManager.class).isWifiEnabled();}
+    void refresh(){
+        if(job!=null||stopped)return;
+        if(Config.missing(this).length>0)status("Allow Nearby devices in Settings");
+        else if(!bt())status("Turn on Bluetooth for discovery");
+        else if(!wifi())status("Turn on Wi-Fi to transfer");
+        else if(radio!=null&&radio.advertising)status("Ready to receive");
+    }
+    final Runnable retry=this::reset;
+    void reset(){
+        if(stopped||key==null)return;
+        main.removeCallbacks(retry);
+        Radio old=radio;radio=null;
+        if(old!=null)old.close();
+        if(Config.missing(this).length!=0||!bt()){refresh();return;}
+        status("Starting Bluetooth");
+        try{radio=new Radio(this);radio.start();radio.visibility(visible>0);}
+        catch(Exception e){radioFailed(radio,"Bluetooth unavailable");}
+    }
+    void radioFailed(Radio source,String reason){
+        main.post(()->{
+            if(stopped||source!=radio)return;
+            radio=null;if(source!=null)source.close();
+            log(reason);status(reason+" · Retrying");
+            main.removeCallbacks(retry);
+            main.postDelayed(retry,Math.min(60000,5000L<<Math.min(4,retries++)));
+        });
+    }
+    final Runnable health=new Runnable(){
+        public void run(){
+            if(stopped)return;
+            if(radio!=null&&radio.advertising){
+                retries=0;radio.visibility(visible>0);
+                if(job==null&&(!wifi()||!bt()))refresh();
+            }else if(radio==null&&bt()&&!main.hasCallbacks(retry)&&Config.missing(LinkService.this).length==0)reset();
+            Job current=job;
+            if(current!=null){
+                if(SystemClock.elapsedRealtime()-current.active>90000)current.cancel("Transfer timed out. Retry.");
+                else status(current.phase+" · "+current.percent());
+            }
+            main.postDelayed(this,2500);
+        }
+    };
+    static void show(boolean show){
+        visible=Math.max(0,visible+(show?1:-1));
+        LinkService s=live;if(s!=null&&s.radio!=null)s.radio.visibility(visible>0);
+    }
+    synchronized boolean reserve(Job j){
+        if(job!=null||stopped)return false;
+        last="";job=j;worker.execute(j);return true;
+    }
+    synchronized void finish(Job j,String summary){
+        if(job!=j)return;
+        last=summary;job=null;
+        Config.record(this,"history",summary,32000);
+        main.post(()->{
+            if(stopped)return;
+            refresh();
+            if(radio!=null){radio.lastProbe.clear();radio.visibility(visible>0);}
+        });
+    }
+    void offer(Control control,Control.Message from,CompletableFuture<byte[]> answer){
+        try{
+            int mode=Control.PROBE;
+            if(from.mode!=Control.PROBE){
+                if(!wifi())mode=Control.NO_WIFI;
+                else if(reserve(new Job(this,control,from,answer)))return;
+                else mode=Control.BUSY;
+            }
+            answer.complete(control.seal(new Control.Message(mode,id,name),true));
+        }catch(Exception e){answer.completeExceptionally(e);}
+    }
+    public void onDestroy(){
+        stopped=true;
+        if(live==this){live=null;state="Receiver off";}
+        main.removeCallbacksAndMessages(null);
+        unregisterReceiver(changes);
+        Job j=job;if(j!=null)j.cancel("Receiver stopped");
+        if(radio!=null)radio.close();
+        worker.shutdownNow();log("service stopped");super.onDestroy();
+    }
 }

@@ -107,7 +107,16 @@ final class Job implements Runnable {
         }else{
             phase("Joining receiver’s Wi-Fi Direct group");
             hint="Could not join. Try Android Wi-Fi approval in Settings.";
-            r=path.direct(false,msg.mhz);
+            try{r=path.direct(false,msg.mhz);}
+            catch(Exception e){
+                check();
+                if(LinkService.visible==0)throw e;
+                path.close();
+                phase("Direct join failed · Approve Android Wi-Fi");
+                path=new WifiPath(s,control);
+                hint="Could not join. Check Wi-Fi and Location or use shared Wi-Fi.";
+                r=path.systemJoin(dest);
+            }
         }
         route(r);
         if(!r.accepts(dest))throw new IOException();
@@ -146,7 +155,7 @@ final class Job implements Runnable {
         phase("Ready for selected sender");
         hint="Sender did not connect. Check Wi-Fi approval on sender.";
         answer.complete(control.seal(new Control.Message(mode,s.id,s.name,r.ip.getAddress(),listener.getLocalPort(),r.mhz),true));
-        long deadline=now()+65000;
+        long deadline=now()+85000;
         Wire.Session q=null;
         while(now()<deadline){
             check();listener.setSoTimeout((int)Math.max(1,deadline-now()));socket=listener.accept();

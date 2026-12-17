@@ -21,6 +21,7 @@ public class MainActivity extends LibraryActivity {
     TextView line,detail;
     ProgressBar bar;
     String listKey="",selectedId;
+    Job submitted;
     int tab;
     boolean saving,loading;
     public void onCreate(Bundle b){
@@ -102,6 +103,13 @@ public class MainActivity extends LibraryActivity {
             add(devices,button(this,"Set up DirectLink",true,()->startActivity(new Intent(this,MainActivity.class).putExtra("setup",true))),12);
             if(!(this instanceof ShareActivity))devices.getChildAt(0).setOnClickListener(v->page(4));return;
         }
+        if(tab==1&&submitted!=null&&submitted.count==selection.size()&&!selection.isEmpty()){
+            add(devices,button(this,"Done",true,()->{
+                submitted=null;selection.clear();
+                if(this instanceof ShareActivity)finish();else page(0);
+            }),14);
+            return;
+        }
         if(tab==1){
             if(loading){add(devices,caption(this,"Reading file details…"),16);return;}
             if(!selection.isEmpty()){
@@ -128,7 +136,9 @@ public class MainActivity extends LibraryActivity {
         if(service==null||service.radio==null||selection.isEmpty()||!service.radio.online.containsKey(peer.id)){
             toast(this,"Device offline. Refresh and try again.");return;
         }
-        if(!service.reserve(new Job(service,peer,selection)))toast(this,"Another transfer is active.");
+        Job next=new Job(service,peer,selection);
+        if(!service.reserve(next))toast(this,"Another transfer is active.");
+        else submitted=next;
         update();
     }
     void pick(){
@@ -142,7 +152,7 @@ public class MainActivity extends LibraryActivity {
     }
     void select(Set<Uri> incoming){
         if(incoming.isEmpty()){toast(this,"No files selected.");return;}
-        String auto=selectedId;selectedId=null;loading=true;selection.clear();page(1);
+        String auto=selectedId;selectedId=null;loading=true;submitted=null;selection.clear();page(1);
         new Thread(()->{
             ArrayList<Downloads.Item> parsed=new ArrayList<>();
             try{for(Uri uri:incoming)parsed.add(new Downloads.Item(this,uri));}
@@ -204,7 +214,7 @@ public class MainActivity extends LibraryActivity {
         setting("chooser","Android Wi-Fi approval on sender");
         setting("autoBand","Let Android choose the band");
         setting("lan","Send over existing shared Wi-Fi only");
-        add(root,caption(this,"Default · Wi-Fi Direct, preferably 5 GHz. If joining fails, try Android approval on the sender. Shared Wi-Fi mode skips group creation."),8);
+        add(root,caption(this,"Default · Wi-Fi Direct, preferably 5 GHz. Android may ask the sender to approve Wi-Fi if direct joining fails. Enable approval to use it first. Shared Wi-Fi mode skips group creation."),8);
         section(root,"Background reception");
         add(root,caption(this,"Keep Bluetooth and Wi-Fi on. If reception stops when locked, allow unrestricted battery use. On Honor, set App launch to manual and enable all three launch options."),8);
         add(root,button(this,"Android app settings",false,()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))),14);

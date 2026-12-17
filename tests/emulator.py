@@ -1,0 +1,78 @@
+"""Android UI and upgrade smoke test. Run only against the isolated CI AVD."""
+import os
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+import re
+
+pkg = 'com.directlink.personal'
+component = pkg + '/com.directlink.MainActivity'
+
+
+def adb(*args):
+    return subprocess.check_output(['adb', *args], text=True, timeout=35).strip()
+
+
+def shell(*args):
+    return adb('shell', *args)
+
+
+def screen():
+    shell('uiautomator', 'dump', '/data/local/tmp/dl-ui.xml')
+    return list(ET.fromstring(adb('exec-out', 'cat', '/data/local/tmp/dl-ui.xml')).iter('node'))
+
+
+def tap(node):
+    a, b, c, d = map(int, re.findall(r'\d+', node.attrib['bounds']))
+    shell('input', 'tap', str((a+c)//2), str((b+d)//2))
+
+
+def find(label):
+    for _ in range(6):
+        nodes = screen()
+        match = next((n for n in nodes if n.get('text') == label), None)
+        if match is not None:
+            return match
+        time.sleep(1)
+    raise RuntimeError('View missing: ' + label)
+
+
+def launch():
+    shell('am', 'start', '-W', '-n', component)
+
+
+def service():
+    for _ in range(20):
+        if 'isForeground=true' in shell('dumpsys', 'activity', 'services', pkg):
+            return
+        time.sleep(1)
+    raise RuntimeError('No foreground service')
+
+
+assert os.getenv('GITHUB_ACTIONS') == 'true'
+assert shell('getprop', 'ro.kernel.qemu') == '1'
+debug = 'app/build/outputs/apk/debug/app-debug.apk'
+print(adb('install', '-r', '-g', debug))
+launch()
+find('Save and enable receiver')
+fields = [n for n in screen() if n.get('class') == 'android.widget.EditText']
+assert len(fields) == 2
+tap(fields[1])
+shell('input', 'text', 'SyntheticPairOnly24')
+if 'mInputShown=true' in shell('dumpsys', 'input_method'):
+    shell('input', 'keyevent', '4')
+tap(find('Save and enable receiver'))
+service()
+print('PASS launch, pairing and connected-device foreground startup')
+for label, target in [('History', 'Clear history'), ('Received', 'Show folder'), ('Send', 'Choose files'), ('Devices', 'Your devices')]:
+    tap(find(label))
+    find(target)
+print('PASS navigation and empty library')
+shell('input', 'keyevent', '3')
+service()
+print('PASS foreground service after Home')
+print(adb('install', '-r', '-g', debug))
+service()
+launch()
+find('Your devices')
+print('PASS same-key reinstall, enabled setting and package replacement restart')

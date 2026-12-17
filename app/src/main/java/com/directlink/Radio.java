@@ -59,7 +59,7 @@ final class Radio implements AutoCloseable {
     static final class Slot {
         final byte[] challenge;
         final CompletableFuture<byte[]> reply=new CompletableFuture<>();
-        boolean issued,used;
+        boolean issued,used,readPending;
         Slot(String id){challenge=Control.hello(id);}
     }
     void respond(BluetoothDevice device,int request,byte[] data) {
@@ -90,6 +90,8 @@ final class Radio implements AutoCloseable {
             Slot slot=slots.computeIfAbsent(d,k->new Slot(service.id));
             synchronized(slot){
                 if(!slot.used){slot.issued=true;respond(d,request,slot.challenge);return;}
+                if(slot.readPending){respond(d,request,null);return;}
+                slot.readPending=true;
             }
             // Delay the ATT reply until actual bind or an explicit failure, within the ATT deadline.
             slot.reply.whenComplete((data,error)->{
@@ -118,7 +120,7 @@ final class Radio implements AutoCloseable {
     final ScanCallback scan=new ScanCallback(){
         public void onScanFailed(int error){scanning=false;fail("Bluetooth scan failed ("+error+")");}
         public void onScanResult(int type,ScanResult result){
-            if(closed||!scanning||service.job!=null)return;
+            if(closed||!scanning||service.job!=null||probes.isShutdown())return;
             BluetoothDevice device=result.getDevice();
             long now=SystemClock.elapsedRealtime();
             for(Peer p:online.values())if(p.device.equals(device))p.seen=now;

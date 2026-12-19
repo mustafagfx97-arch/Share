@@ -1,3 +1,5 @@
+> **RC1b download build.** This separately signed installation uses com.directlink.personal.rc. The previous RC1 signing backup could not be recovered. No app logic changed. Use the RC1b signing backup for future updates to this installation. The signing incident report documents the older builds.
+
 # DirectLink 1.0 RC1
 
 Personal Android file sharing for Android 10 and later. This is a release candidate pending a three-phone field test. No cloud, accounts, Nearby SDK or Bluetooth file transport. The receiving service advertises over BLE. The selected phone hosts a temporary Wi-Fi Direct group and receives an encrypted TCP stream. There is an explicit shared Wi-Fi mode for an existing network.
@@ -20,7 +22,7 @@ Refresh discovery restarts the Bluetooth service. If hosting fails, disconnect o
 ## Build and signing
 
 - Use JDK 17, Gradle 8.9, Android SDK 35, AGP 8.7.3. Run `bash tests/run.sh` and `gradle :app:assembleRelease`. The Actions artifact is intentionally unsigned. Install the signed delivery.
-- Sign offline with Android Build Tools on PATH and `DIRECTLINK_KEYS` pointing to the private directory containing directlink.p12 and store.pass. Run `bash tools/sign.sh`. It verifies the pinned public certificate before copying the APK. Future updates must retain application ID com.directlink.personal, use the same key and increase versionCode. Update the workflow version assertion when incrementing it. Keep the signing backup private and separate from this repository.
+- Sign offline with Android Build Tools on PATH and `DIRECTLINK_KEYS` pointing to the private directory containing directlink.p12 and store.pass. Run `bash tools/sign.sh`. It verifies the pinned public certificate before copying the APK. Future updates must retain application ID com.directlink.personal.rc, use the same key and increase versionCode. Update the workflow version assertion when incrementing it. Keep the signing backup private and separate from this repository.
 - The v0.8 private key was never saved by Actions. Its certificate cannot sign an update. The separate package protects the old installation and its data. Android isolates settings and scoped downloads across package IDs. Re-enter the password on each phone. Browse old downloads through Files. The password derivation remains compatible. The legacy preferences reader only applies when an installation already owns those preferences.
 
 ## Engineering records

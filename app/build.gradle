@@ -3,11 +3,11 @@ android {
     namespace 'com.directlink'
     compileSdk 35
     defaultConfig {
-        applicationId 'com.directlink.personal'
+        applicationId 'com.directlink.personal.rc'
         minSdk 29
         targetSdk 35
         versionCode 100
-        versionName '1.0-rc1'
+        versionName '1.0-rc1b'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

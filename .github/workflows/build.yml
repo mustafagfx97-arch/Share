@@ -27,7 +27,7 @@ jobs:
           APK=app/build/outputs/apk/release/app-release-unsigned.apk
           BT="$(dirname "$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)")"
           "$BT/aapt" dump badging "$APK" > "$RUNNER_TEMP/badging"
-          grep "package: name='com.directlink.personal' versionCode='100'" "$RUNNER_TEMP/badging"
+          grep "package: name='com.directlink.personal.rc' versionCode='100'" "$RUNNER_TEMP/badging"
           if grep -q application-debuggable "$RUNNER_TEMP/badging"; then exit 1; fi
           "$BT/zipalign" -c 4 "$APK"
           sha256sum "$APK"
@@ -36,6 +36,15 @@ jobs:
           name: DirectLink-unsigned
           path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
+      - name: Prepare offline Android verifier
+        run: |
+          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" "$RUNNER_TEMP/apksigner.jar"
+          sha256sum "$RUNNER_TEMP/apksigner.jar"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Android-signing-tool
+          path: ${{ runner.temp }}/apksigner.jar
+          retention-days: 1
   emulator:
     runs-on: ubuntu-24.04
     timeout-minutes: 16

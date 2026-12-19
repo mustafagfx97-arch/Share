@@ -37,9 +37,9 @@ def main():
     if opts.action != "hash" and not opts.serial:
         args.error("provide serial from adb devices -l")
     if opts.action == "status":
-        print(adb(opts.serial, "shell", "pidof com.directlink.personal || echo inactive"))
-        print(adb(opts.serial, "shell", "dumpsys activity services com.directlink.personal | grep -E 'ServiceRecord|isForeground|startRequested' || true"))
-        print(adb(opts.serial, "shell", "dumpsys package com.directlink.personal | grep -E 'versionCode=|versionName='"))
+        print(adb(opts.serial, "shell", "pidof com.directlink.personal.rc || echo inactive"))
+        print(adb(opts.serial, "shell", "dumpsys activity services com.directlink.personal.rc | grep -E 'ServiceRecord|isForeground|startRequested' || true"))
+        print(adb(opts.serial, "shell", "dumpsys package com.directlink.personal.rc | grep -E 'versionCode=|versionName='"))
         return
     for size in [opts.size] if opts.size else SIZES:
         name = filename(size)

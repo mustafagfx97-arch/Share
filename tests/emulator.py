@@ -5,7 +5,7 @@ import time
 import xml.etree.ElementTree as ET
 import re
 
-pkg = 'com.directlink.personal'
+pkg = 'com.directlink.personal.rc'
 component = pkg + '/com.directlink.MainActivity'
 
 

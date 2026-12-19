@@ -19,12 +19,12 @@ Use Android Platform Tools, Python 3 and USB debugging. Authorize your computer.
 
 ```sh
 adb devices -l
-adb -s PIXEL install -r DirectLink-v1.0-rc1.apk
-adb -s HONOR install -r DirectLink-v1.0-rc1.apk
-adb -s THIRD install -r DirectLink-v1.0-rc1.apk
-adb -s PIXEL shell am start -W -n com.directlink.personal/com.directlink.MainActivity
-adb -s HONOR shell am start -W -n com.directlink.personal/com.directlink.MainActivity
-adb -s THIRD shell am start -W -n com.directlink.personal/com.directlink.MainActivity
+adb -s PIXEL install -r DirectLink-v1.0-rc1b.apk
+adb -s HONOR install -r DirectLink-v1.0-rc1b.apk
+adb -s THIRD install -r DirectLink-v1.0-rc1b.apk
+adb -s PIXEL shell am start -W -n com.directlink.personal.rc/com.directlink.MainActivity
+adb -s HONOR shell am start -W -n com.directlink.personal.rc/com.directlink.MainActivity
+adb -s THIRD shell am start -W -n com.directlink.personal.rc/com.directlink.MainActivity
 ```
 
 Stop the old receiver. Set the same temporary unique password on all three, allow Nearby devices and notifications, confirm the service notification. Start with Wi-Fi and Bluetooth on, Wi-Fi disconnected from routers, no active hotspot, no existing P2P group. Leave mobile data off for the first test. Make sure each device has at least 3 GB free. Move any previous DL10 test files away from Download and Download/DirectLink. The script refuses to overwrite existing source samples.
@@ -82,7 +82,7 @@ adb -s HONOR reboot
 adb -s HONOR wait-for-device
 # Unlock once and wait for Android to finish starting.
 python3 tests/devices.py status HONOR
-adb -s HONOR install -r DirectLink-v1.0-rc1.apk
+adb -s HONOR install -r DirectLink-v1.0-rc1b.apk
 python3 tests/devices.py status HONOR
 ```
 

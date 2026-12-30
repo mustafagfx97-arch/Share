@@ -34,11 +34,21 @@ def find(label):
         if match is not None:
             return match
         time.sleep(1)
+    print('Visible packages', {n.get('package') for n in nodes})
+    print('Visible controls', [n.get('text') for n in nodes if n.get('text') and n.get('class') != 'android.widget.EditText'][:18])
     raise RuntimeError('View missing: ' + label)
 
 
 def launch():
-    shell('am', 'start', '-W', '-n', component)
+    shell('input','keyevent','KEYCODE_WAKEUP')
+    shell('wm','dismiss-keyguard')
+    print(shell('am', 'start', '-W', '-n', component))
+    for _ in range(8):
+        if any(n.get('package') == pkg for n in screen()):
+            return
+        shell('wm','dismiss-keyguard')
+        shell('am','start','-W','-n',component)
+    raise RuntimeError('DirectLink did not obtain foreground on the AVD')
 
 
 def service():

@@ -17,6 +17,15 @@ public class LinkService extends Service {
     final ExecutorService worker=Executors.newSingleThreadExecutor();
     volatile Radio radio;
     volatile DeskLink desktop;
+    volatile OfflinePc offline;
+    volatile String offlineError="";
+    synchronized void toggleOffline(){
+        if(job!=null||stopped||desktop==null)return;
+        offlineError="";
+        if(offline!=null){offline.close();return;}
+        if(!wifi()){offlineError="Turn on Wi-Fi first. No router needed.";return;}
+        offline=new OfflinePc(this);offline.start();
+    }
     volatile Job job;
     volatile boolean stopped;
     byte[] key;
@@ -57,6 +66,7 @@ public class LinkService extends Service {
                 return;
             }
             Job active=job;
+            if(!wifi()&&offline!=null)offline.close();
             if(!wifi()&&active!=null)active.cancel("Wi-Fi disconnected. Turn it on and retry.");
             if(BluetoothAdapter.ACTION_STATE_CHANGED.equals(i.getAction())){
                 if(!bt()&&active!=null&&active.computer==null&&!active.connected)active.cancel("Bluetooth disconnected during setup.");
@@ -119,7 +129,8 @@ public class LinkService extends Service {
     boolean wifi(){return getSystemService(WifiManager.class).isWifiEnabled();}
     void refresh(){
         if(job!=null||stopped)return;
-        if(Config.missing(this).length>0)status("Allow Nearby devices in Settings");
+        if(offline!=null)status("Offline PC · Wi-Fi Direct");
+        else if(Config.missing(this).length>0)status("Allow Nearby devices in Settings");
         else if(!bt())status("Bluetooth off · PC uses Wi-Fi");
         else if(!wifi())status("Turn on Wi-Fi to transfer");
         else if(radio!=null&&radio.advertising){
@@ -172,7 +183,7 @@ public class LinkService extends Service {
         if(show&&s!=null&&s.desktop!=null)s.desktop.refresh();
     }
     synchronized boolean reserve(Job j){
-        if(job!=null||stopped)return false;
+        if(job!=null||stopped||(offline!=null&&(j.computer==null||!j.computer.direct)))return false;
         if(j.files==null){
             j.keepAwake();
             log("authenticated offer interactive="+power.isInteractive()+" idle="+power.isDeviceIdleMode());
@@ -217,6 +228,7 @@ public class LinkService extends Service {
         main.removeCallbacksAndMessages(null);
         unregisterReceiver(changes);
         Job j=job;if(j!=null)j.cancel("Receiver stopped");
+        if(offline!=null)offline.close();
         if(desktop!=null)desktop.close();
         if(radio!=null)radio.close();
         worker.shutdownNow();log("service stopped");super.onDestroy();

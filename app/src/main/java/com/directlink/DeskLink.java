@@ -13,6 +13,8 @@ final class DeskLink implements AutoCloseable {
         final String id,name;
         final InetAddress ip;
         final Socket registration;
+        final CompletableFuture<Wire.Session> upload=new CompletableFuture<>();
+        boolean direct;
         Desktop(String id,String name,InetAddress ip,Socket socket){
             this.id=id;this.name=name;this.ip=ip;this.registration=socket;
         }
@@ -31,7 +33,7 @@ final class DeskLink implements AutoCloseable {
         public void onAvailable(Network n){refresh();}
         public void onLinkPropertiesChanged(Network n,LinkProperties p){refresh();}
         public void onLost(Network n){
-            if(service.job==null)for(Desktop d:peers.values())Job.close(d.registration);
+            if(service.job==null)for(Desktop d:peers.values())if(!d.direct)Job.close(d.registration);
             refresh();
         }
     };
@@ -53,7 +55,7 @@ final class DeskLink implements AutoCloseable {
     }
     void scan(){
         long now=SystemClock.elapsedRealtime();
-        if(stopped||service.job!=null||(last>0&&now-last<1800))return;
+        if(stopped||service.offline!=null||service.job!=null||(last>0&&now-last<1800))return;
         last=now;
         try(WifiPath check=new WifiPath(service,null)){
             WifiPath.Route route=check.lan(null);
@@ -103,7 +105,7 @@ final class DeskLink implements AutoCloseable {
         try{
             DeskWire.Channel link=connect(socket,id,ip,"LISTEN");
             pc=new Desktop(id,link.name,ip,socket);
-            if(stopped||peers.putIfAbsent(id,pc)!=null)return;
+            if(stopped||service.offline!=null||peers.putIfAbsent(id,pc)!=null)return;
             service.log("computer connected");
             link.awaitOffer(service.id);
             if(!stopped&&service.reserve(new Job(service,pc,link.wire,null)))transferred=true;

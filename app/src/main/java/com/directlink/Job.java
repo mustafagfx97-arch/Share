@@ -21,11 +21,16 @@ class Job implements Runnable {
         if(incoming!=null)socket=pc.registration;
     }
     void desktop()throws Exception{
-        transport="Local Wi-Fi · PC";
+        transport=computer.direct?"Wi-Fi Direct · PC":"Local Wi-Fi · PC";
         hint="Computer unavailable. Check Wi-Fi and the desktop receiver.";
         if(incomingPC!=null){
             established(socket);phase("Receiving from computer");
             incomingPC.send("READY");receiveFiles(incomingPC);
+        }else if(computer.direct){
+            socket=computer.registration;
+            phase("Waiting for computer");
+            Wire.Session q=computer.upload.get(12,TimeUnit.SECONDS);
+            established(socket);sendFiles(q);
         }else{
             phase("Verifying computer");socket=new Socket();
             DeskWire.Channel link=s.desktop.connect(socket,peerId,computer.ip,"PUSH");

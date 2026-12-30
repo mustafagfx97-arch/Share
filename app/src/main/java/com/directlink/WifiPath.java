@@ -22,7 +22,7 @@ final class WifiPath implements AutoCloseable {
     ConnectivityManager.NetworkCallback request;
     final CompletableFuture<Route> ready=new CompletableFuture<>();
     volatile boolean closed,owner,registered,initiated;
-    String ssid;
+    String ssid,offlinePassword;
     WifiPath(LinkService s,Control c){
         service=s;control=c;cm=s.getSystemService(ConnectivityManager.class);
         p2p=s.getSystemService(WifiP2pManager.class);
@@ -97,7 +97,7 @@ final class WifiPath implements AutoCloseable {
         if(closed)return;
         try{
             WifiP2pConfig.Builder builder=new WifiP2pConfig.Builder().setNetworkName(ssid)
-                .setPassphrase(control.pass()).enablePersistentMode(false);
+                .setPassphrase(offlinePassword!=null?offlinePassword:control.pass()).enablePersistentMode(false);
             if(owner)builder.setGroupOperatingBand(five?WifiP2pConfig.GROUP_OWNER_BAND_5GHZ:WifiP2pConfig.GROUP_OWNER_BAND_AUTO);
             else if(frequency>0)builder.setGroupOperatingFrequency(frequency);
             WifiP2pManager.ActionListener listener=new WifiP2pManager.ActionListener(){
@@ -118,7 +118,8 @@ final class WifiPath implements AutoCloseable {
         }catch(Exception e){ready.completeExceptionally(e);}
     }
     Route direct(boolean hosting,int frequency)throws Exception{
-        owner=hosting;ssid=control.ssid();
+        owner=hosting;if(offlinePassword==null)ssid=control.ssid();
+        if(closed)throw new IOException();
         channel=p2p.initialize(service,Looper.getMainLooper(),()->ready.completeExceptionally(new IOException()));
         if(channel==null)throw new IOException();
         IntentFilter f=new IntentFilter(WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION);

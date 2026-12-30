@@ -62,7 +62,7 @@ public class MainActivity extends LibraryActivity {
             cell.addView(text(this,TABS[k],11,k==tab?ACCENT:MUTED,k==tab));
             cell.setOnClickListener(v->page(dest));nav.addView(cell,new LinearLayout.LayoutParams(0,-2,1));
         }
-        add(root,tag(this,"DIRECTLINK    /    1.0 RC3"),0);
+        add(root,tag(this,"DIRECTLINK    /    1.0 RC4"),0);
         add(root,title(this,TABS[index],32),6);
         if(tab==2){library(root);return;}
         if(tab==3){
@@ -96,7 +96,10 @@ public class MainActivity extends LibraryActivity {
             detail.setText(LinkService.last.isEmpty()?Config.name(this)+"  ·  "+Config.id(this).substring(0,6)
                 +"\n"+(Config.p(this).getBoolean("lan",false)?"Shared Wi-Fi":"Wi-Fi Direct"):LinkService.last);
         }
+        OfflinePc offline=s==null?null:s.offline;
         String key=tab+"/"+j+"/"+LinkService.state+"/"+selection.size()+"/"+loading+"/"+LinkService.last;
+        if(s!=null)key+="/"+(s.desktop!=null)+"/"+s.offlineError;
+        if(offline!=null)key+="/"+offline.instructions;
         for(DeskLink.Desktop pc:pcs)key+=pc.id+pc.name;
         for(Radio.Peer p:peers)key+=p.id+p.name+p.device.getAddress();
         if(key.equals(listKey))return;
@@ -115,7 +118,18 @@ public class MainActivity extends LibraryActivity {
             }),14);
             return;
         }
-        if(tab==0&&!exempt()){
+        if(s!=null&&s.desktop!=null&&(tab==0||offline!=null||!selection.isEmpty())){
+            if(offline==null){
+                add(devices,button(this,"Connect PC offline",false,s::toggleOffline),12);
+                if(!s.offlineError.isEmpty())add(devices,caption(this,s.offlineError),8);
+            }else{
+                if(offline!=null)return;
+        if(pcs.isEmpty())add(devices,title(this,offline.instructions,16),14);
+                else add(devices,caption(this,"Computer connected · Wi-Fi Direct"),10);
+                add(devices,button(this,"Stop offline network",false,s::toggleOffline),10);
+            }
+        }
+        if(tab==0&&offline==null&&!exempt()){
             add(devices,button(this,"Allow screen-off reception",false,this::allowBackground),12);
             add(devices,caption(this,"Optional · Android may limit reception during deep sleep. Allowing it can use more battery."),6);
         }
@@ -133,6 +147,7 @@ public class MainActivity extends LibraryActivity {
             if(tab==0){selectedId=pc.id;pick();}
             else sendPC(pc.id);
         }),10);
+        if(offline!=null)return;
         if(pcs.isEmpty())add(devices,caption(this,"For a computer, open DirectLink on Windows with the same password and local network."),10);
         if(peers.isEmpty()&&pcs.isEmpty())add(devices,caption(this,"Looking for devices with the same password. Check Bluetooth and the receiver notification."),10);
         for(Radio.Peer p:peers)add(devices,button(this,p.label(),tab==1,()->{
@@ -241,7 +256,7 @@ public class MainActivity extends LibraryActivity {
         add(root,battery,12);
         updateBackground();
         if("HONOR".equalsIgnoreCase(Build.MANUFACTURER)||"HONOR".equalsIgnoreCase(Build.BRAND))
-            add(root,caption(this,"Honor · Settings → App launch → DirectLink 1.0 RC3 → Manage manually. Turn on Auto-launch, Secondary launch and Run in background."),10);
+            add(root,caption(this,"Honor · Settings → App launch → DirectLink 1.0 RC4 → Manage manually. Turn on Auto-launch, Secondary launch and Run in background."),10);
         add(root,button(this,"Android app settings",false,()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))),14);
         section(root,"Connection");
         setting("chooser","Android Wi-Fi approval on sender");
@@ -285,7 +300,7 @@ public class MainActivity extends LibraryActivity {
         else toast(this,"Allow Nearby devices in Android app settings.");
     }
     void diagnostics(){
-        String report="DirectLink 1.0 RC3 · API "+Build.VERSION.SDK_INT+" · "+Build.MANUFACTURER
+        String report="DirectLink 1.0 RC4 · API "+Build.VERSION.SDK_INT+" · "+Build.MANUFACTURER
             +"\nBattery exemption "+getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())
             +"\nPermissions missing "+Config.missing(this).length+"\n"+Config.p(this).getString("events","");
         new AlertDialog.Builder(this).setTitle("Connection events").setMessage(report)

@@ -6,8 +6,8 @@ android {
         applicationId 'com.directlink.personal.rc'
         minSdk 29
         targetSdk 35
-        versionCode 102
-        versionName '1.0-rc3'
+        versionCode 103
+        versionName '1.0-rc4'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

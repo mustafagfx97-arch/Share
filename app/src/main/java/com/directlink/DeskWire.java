@@ -21,6 +21,17 @@ final class DeskWire {
             throw new IOException("Unauthenticated discovery");
         return Wire.hex(Arrays.copyOfRange(reply,22,38));
     }
+    static final int OFFLINE=45977;
+    // The PC opens the TCP socket. It proves group membership before seeing phone metadata.
+    static String identify(Socket socket,byte[] key)throws Exception{
+        socket.setSoTimeout(6500);
+        byte[] nonce=Wire.random(16);
+        OutputStream out=socket.getOutputStream();
+        out.write(Wire.utf("DLGO1!"));out.write(nonce);out.flush();
+        String id=verify(key,nonce,Wire.read(new DataInputStream(socket.getInputStream()),70));
+        out.write(1);out.flush();
+        return id;
+    }
     static final class Channel {
         final String name;
         final Wire.Session wire;
@@ -32,6 +43,20 @@ final class DeskWire {
             this.name=wire.text().replaceAll("[\\p{Cc}\\p{Cf}]","").trim();
             if(this.name.length()>120||this.name.isEmpty())throw new IOException("Invalid PC name");
             socket.setSoTimeout(90000);
+        }
+        boolean offlineOffer(String id,java.util.function.BooleanSupplier pending)throws Exception {
+            for(;;){
+                String action=wire.text();
+                if("PING".equals(action)){
+                    if(pending.getAsBoolean()){
+                        wire.send("PUSH");
+                        Transfer.expect(wire,"READY");return false;
+                    }
+                    wire.send("PONG");
+                }else if("OFFER".equals(action)){
+                    Transfer.expect(wire,id);return true;
+                }else throw new IOException("Unknown PC request");
+            }
         }
         void awaitOffer(String id)throws Exception {
             while(true){

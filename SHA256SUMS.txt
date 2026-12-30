@@ -1,0 +1,2 @@
+dca93bb384bc9aee27dd244e69da4259fbd9ec7e6f3328be7357a19e82435b07  DirectLink-v1.0-rc4.apk
+8c7826c906479638a8a8f1ae8744e1d84ed735cefd9ab4d7f1fbb01ad825ae3c  DirectLink-Windows-x64-RC2.exe

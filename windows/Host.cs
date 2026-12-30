@@ -81,13 +81,17 @@ internal sealed class Host : IDisposable {
         var a=local.GetAddressBytes();var b=dest.GetAddressBytes();var m=mask.GetAddressBytes();
         return m[0]!=0&&Enumerable.Range(0,4).All(i=>((a[i]^b[i])&m[i])==0);
     }
-    static IEnumerable<Tuple<IPAddress,IPAddress>> Routes(){
+    static IEnumerable<Tuple<IPAddress,IPAddress>> Routes(Quick target=null){
         foreach(var nic in NetworkInterface.GetAllNetworkInterfaces()){
             if(nic.OperationalStatus!=OperationalStatus.Up||nic.NetworkInterfaceType!=NetworkInterfaceType.Wireless80211)continue;
+            if(target!=null&&(!Guid.TryParse(nic.Id,out Guid guid)||guid!=target.Adapter))continue;
             var info=nic.GetIPProperties();
             var hosts=new HashSet<IPAddress>();
+            if(target!=null)hosts.Add(target.Address);
+            else{
             foreach(var gateway in info.GatewayAddresses)hosts.Add(gateway.Address);
             try{foreach(var address in info.DhcpServerAddresses)hosts.Add(address);}catch(NetworkInformationException){}
+            }
             foreach(var u in info.UnicastAddresses){
                 if(u.Address.AddressFamily!=AddressFamily.InterNetwork)continue;
                 foreach(var host in hosts)
@@ -95,16 +99,23 @@ internal sealed class Host : IDisposable {
             }
         }
     }
-    internal void ConnectOffline(){
+    volatile bool unlink;
+    internal void EndDirect(){
+        if(Busy)return;
+        unlink=true;
+        foreach(var p in Devices.Where(p=>p.Direct))p.Client.Close();
+    }
+    internal void ConnectOffline(Quick target=null){
         if(stopped||testing||Busy||Interlocked.CompareExchange(ref connecting,1,0)!=0)return;
-        OfflineHint="Looking for the phone on your Wi-Fi…";
+        unlink=false;
+        OfflineHint=target==null?"Looking for the phone on your Wi-Fi…":"Verifying the selected phone…";
         Task.Run(()=>{
             try{
                 var timer=Stopwatch.StartNew();
                 Tuple<IPAddress,IPAddress> pinned=null;
-                while(!stopped&&timer.Elapsed.TotalSeconds<35){
-                    var candidates=Routes().ToList();
-                    if(candidates.Count==0)OfflineHint="Join the phone’s DIRECT-DL Wi-Fi first";
+                while(!stopped&&!unlink&&timer.Elapsed.TotalSeconds<35){
+                    var candidates=Routes(target).ToList();
+                    if(candidates.Count==0)OfflineHint=target==null?"Join the phone’s DIRECT-DL Wi-Fi first":"Waiting for the phone to assign an address…";
                     foreach(var pair in candidates){
                         if(stopped)return;
                         if(pinned!=null&&!pinned.Equals(pair))continue;
@@ -112,28 +123,32 @@ internal sealed class Host : IDisposable {
                         try{
                             OfflineSession(pair.Item1,pair.Item2,()=>{
                                 authenticated=true;pinned=pair;OfflineHint="";
-                            });
+                            },target?.Target);
                         }catch(InvalidDataException){
                             OfflineHint="Check the DirectLink password on both devices";return;
                         }catch{if(stopped)return;}
                         if(authenticated){
                             timer.Restart();
                             // Reconnect only while the original interface and host are still present.
-                            if(!Routes().Contains(pair))return;
+                            if(!Routes(target).Contains(pair))return;
                             pinned=pair;
                             break;
                         }
-                        OfflineHint="No reply yet · Join DIRECT-DL and keep it connected";
+                        OfflineHint=target==null?"No reply yet · Join DIRECT-DL and keep it connected":"Waiting for the authenticated phone…";
                     }
                     if(pinned!=null&&!candidates.Contains(pinned))break;
                     Thread.Sleep(pinned==null?2000:700);
                 }
-                OfflineHint="Join DIRECT-DL on Wi-Fi and click Connect offline";
+                OfflineHint=target==null?"Join DIRECT-DL on Wi-Fi and click Connect offline":"Disconnected · Use Find phones to reconnect";
             }catch{OfflineHint="Check the Wi-Fi adapter and try again";}
-            finally{Interlocked.Exchange(ref connecting,0);}
+            finally{
+                WifiJoin.Leave(target);
+                if(unlink)OfflineHint="Disconnected";
+                Interlocked.Exchange(ref connecting,0);
+            }
         });
     }
-    internal void OfflineSession(IPAddress local,IPAddress phone,Action linked){
+    internal void OfflineSession(IPAddress local,IPAddress phone,Action linked,string expected=null){
         if(stopped||!Local(phone))throw new IOException();
         using(var c=new TcpClient(new IPEndPoint(local,0))){
             open[c]=true;
@@ -149,7 +164,7 @@ internal sealed class Host : IDisposable {
                     var proof=Wire.Join(msg,Wire.Mac(key,msg));stream.Write(proof,0,proof.Length);
                     if(stream.ReadByte()!=1)throw new InvalidDataException();
                 }
-                Serve(c,linked);
+                Serve(c,linked,expected);
             }finally{bool dummy;open.TryRemove(c,out dummy);}
         }
     }
@@ -220,11 +235,11 @@ internal sealed class Host : IDisposable {
         }
     }
     void Forget(Peer p){((ICollection<KeyValuePair<string,Peer>>)peers).Remove(new KeyValuePair<string,Peer>(p.Id,p));}
-    void Serve(TcpClient c,Action linked=null){
+    void Serve(TcpClient c,Action linked=null,string expected=null){
         using(var w=new Wire(c,key,id,true)){
             string mode=w.Text();w.Expect(id);
             if((mode=="DUPLEX")!=(linked!=null))return;
-            string who=w.Text();Wire.Raw(who);if(who==id)return;
+            string who=w.Text();Wire.Raw(who);if(who==id||(expected!=null&&who!=expected))throw new InvalidDataException();
             var p=new Peer{Id=who,Name=DeviceName(w.Text()),Address=((IPEndPoint)c.Client.RemoteEndPoint).Address,Client=c,Session=w};
             w.Send("HERE");w.Send(id);w.Send(name);
             if(mode=="PUSH"){

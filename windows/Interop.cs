@@ -25,12 +25,37 @@ internal static class Interop {
             Console.WriteLine("PASS offline reconnect and selected return");
         }
     }
+    static void QuickTest(){
+        const string target="dddddddddddddddddddddddddddddddd";
+        for(int i=0;i<150&&!File.Exists("quick.hello");i++)Thread.Sleep(100);
+        byte[] hello=File.ReadAllBytes("quick.hello"),key=Wire.Derive("Test-Password-2026");
+        const string id="11111111111111111111111111111111";
+        try{new Quick(key,id,hello,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",Quick.Start);throw new Exception("Target changed");}
+        catch(IOException){}
+        var invitation=new Quick(key,id,hello,target,Quick.Start);
+        File.WriteAllBytes("request.tmp",invitation.Request);File.Move("request.tmp","quick.req");
+        for(int i=0;i<150&&!File.Exists("quick.reply");i++)Thread.Sleep(100);
+        var answer=File.ReadAllBytes("quick.reply");
+        invitation.Open(answer);
+        if(invitation.Name!="CI Phone"||invitation.Address.ToString()!="192.168.49.1")throw new IOException();
+        var doc=new System.Xml.XmlDocument();doc.LoadXml(WifiJoin.Profile(invitation));
+        if(doc.GetElementsByTagName("name")[1].InnerText!=invitation.Ssid||
+           doc.GetElementsByTagName("keyMaterial")[0].InnerText!=invitation.Pass)throw new IOException();
+        var digest=Wire.Mac(key,Wire.Utf(invitation.Ssid),Wire.Utf(invitation.Pass));
+        if(!Wire.Same(digest,File.ReadAllBytes("quick.digest")))throw new IOException("Profile differs");
+        answer[5]^=1;
+        bool rejected=false;
+        try{invitation.Open(answer);}catch{rejected=true;}
+        if(!rejected)throw new IOException("Modified reply accepted");
+        Console.WriteLine("PASS Windows and Android handoff, target, Wi-Fi profile, tamper rejection");
+    }
     static void Main(){
         string root=Path.GetFullPath("testdata");
         Directory.CreateDirectory(root);
         using(var h=new Host("11111111111111111111111111111111","Windows test",Wire.Derive("Test-Password-2026"),root,true)){
             h.History=Console.WriteLine;h.Start();
             File.WriteAllText("host.ready","ok");
+            QuickTest();
             for(int i=0;i<1200;i++){
                 Thread.Sleep(100);
                 var chosen=h.Devices.FirstOrDefault(x=>x.Id.StartsWith("bbbb"));

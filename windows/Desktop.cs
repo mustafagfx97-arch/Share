@@ -60,7 +60,7 @@ internal sealed class Desktop:Form {
     readonly System.Windows.Forms.Timer tick=new System.Windows.Forms.Timer{Interval=350};
     readonly Panel home,setup;
     readonly Label status,summary,link,deviceID,settingsHint,badge;
-    readonly Button offline,send,pick,cancel,save,clear,options;
+    readonly Button nearby,offline,send,pick,cancel,save,clear,options;
     readonly ListBox recent;
     readonly ComboBox targets;
     readonly TextBox machine,password;
@@ -110,7 +110,7 @@ internal sealed class Desktop:Form {
         MaximizeBox=false;AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
         AutoScroll=true;Icon=MakeIcon();AllowDrop=true;
         TextAt(this,"DirectLink",28,15,225,48,22,Ink,true);
-        badge=TextAt(this,"WINDOWS    /    1.0 RC2",31,61,350,24,9,Accent,true);
+        badge=TextAt(this,"WINDOWS    /    1.0 RC3",31,61,350,24,9,Accent,true);
         options=ActionAt(this,"Settings",503,30,118,38,()=>Page(!setup.Visible));
         home=Put(this,new Panel{BackColor=Bg},28,100,594,588);
         var top=Put(home,new Panel{BackColor=Card},0,0,594,105);
@@ -118,8 +118,9 @@ internal sealed class Desktop:Form {
         status=TextAt(top,"Ready to receive",20,40,554,38,13,Ink,true);
         var bar=Put(top,new Panel{BackColor=Sub},20,87,554,5);
         progress=Put(bar,new Panel{BackColor=Accent},0,0,0,5);
-        TextAt(home,"Send to",0,121,326,33,14,Ink,true);
-        offline=ActionAt(home,"Connect offline",388,114,206,39,()=>host?.ConnectOffline());
+        TextAt(home,"Send to",0,121,215,33,14,Ink,true);
+        nearby=ActionAt(home,"Find phones",409,114,185,39,FindPhones,true);
+        offline=ActionAt(home,"Connect offline",233,114,168,39,()=>host?.ConnectOffline());
         targets=Put(home,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Font=Face(12),FlatStyle=FlatStyle.Flat,
             BackColor=Sub,ForeColor=Ink},0,162,594,36);
         var drop=Put(home,new Panel{BackColor=Card},0,209,594,99);
@@ -133,10 +134,10 @@ internal sealed class Desktop:Form {
         ActionAt(home,"Open received folder",385,386,209,35,OpenFolder);
         recent=Put(home,new ListBox{BackColor=Card,ForeColor=Muted,Font=Face(10),BorderStyle=BorderStyle.None,
             IntegralHeight=false,HorizontalScrollbar=true},0,435,594,101);
-        TextAt(home,"No router? Tap Connect PC offline on the phone. Join its DIRECT-DL network in Windows Wi-Fi, then click Connect offline here.",0,542,594,43,9,Muted);
+        TextAt(home,"Use Find phones for Android RC5. Keep Bluetooth and Wi-Fi on. Connecting temporarily switches this PC to the selected phone’s Wi-Fi.",0,542,594,43,9,Muted);
         setup=Put(this,new Panel{BackColor=Card},28,100,594,588);
         TextAt(setup,"Connect this computer",24,18,548,46,18,Ink,true);
-        TextAt(setup,"On your phones, install DirectLink RC4. Use the same pairing password on every device.",26,67,540,54,10,Muted);
+        TextAt(setup,"On your phones, install DirectLink RC5. Use the same pairing password on every device.",26,67,540,54,10,Muted);
         TextAt(setup,"Computer name",26,134,540,26,10,Ink,true);
         machine=Input(setup,166,false);
         deviceID=TextAt(setup,"",26,199,540,25,9,Muted);
@@ -226,6 +227,20 @@ internal sealed class Desktop:Form {
     void Pick(){using(var dialog=new OpenFileDialog{Multiselect=true,Title="Choose files to send"}){
         if(dialog.ShowDialog(this)==DialogResult.OK)Queue(dialog.FileNames);
     }}
+    void FindPhones(){
+        if(host==null||Busy()||working)return;
+        if(host.Linking){host.EndDirect();return;}
+        working=true;
+        try{
+            using(var picker=new SearchWindow(id,key)){
+                if(picker.ShowDialog(this)==DialogResult.OK&&picker.Connected!=null){
+                    if(Busy()){WifiJoin.Leave(picker.Connected);return;}
+                    preferred=picker.Connected.Target;host.ConnectOffline(picker.Connected);
+                }
+            }
+        }finally{working=false;RefreshView();}
+    }
+    string preferred;
     void Send(){
         var peer=targets.SelectedItem as Peer;
         if(peer==null||host==null||files.Length==0)return;
@@ -238,7 +253,10 @@ internal sealed class Desktop:Form {
         if(!targets.DroppedDown&&signature!=peerHash){
             var prior=targets.SelectedItem as Peer;
             targets.Items.Clear();targets.Items.AddRange(list);
-            if(prior!=null)targets.SelectedItem=list.FirstOrDefault(p=>p.Id==prior.Id);
+            if(preferred!=null&&list.Any(p=>p.Direct&&p.Id==preferred)){
+                targets.SelectedItem=list.First(p=>p.Direct&&p.Id==preferred);
+                preferred=null;
+            }else if(prior!=null)targets.SelectedItem=list.FirstOrDefault(p=>p.Id==prior.Id);
             if(list.Length==0){targets.Items.Add("Searching for paired devices…");targets.SelectedIndex=0;}
             else if(targets.SelectedIndex<0){targets.Items.Insert(0,"Choose a device");targets.SelectedIndex=0;}
             peerHash=signature;
@@ -246,10 +264,12 @@ internal sealed class Desktop:Form {
         badge.Text="WINDOWS   /   "+machine.Text+"   ·   "+id.Substring(0,6);
         bool direct=list.Any(p=>p.Direct);
         link.Text=(direct?"WI-FI DIRECT":"LOCAL NETWORK")+"    •    "+list.Length+" ONLINE";
-        offline.Enabled=!busy&&!host.Linking;
-        offline.Text=direct?"Offline connected":host.Linking?"Connecting…":"Connect offline";
+        nearby.Enabled=!busy&&!working;
+        nearby.Text=host.Linking?(direct?"Disconnect":"Stop connecting"):"Find phones";
+        offline.Enabled=!busy&&!working&&!host.Linking;
+        offline.Visible=!host.Linking;
         status.Text=!busy&&list.Length==0&&host.OfflineHint.Length>0?host.OfflineHint:
-            !busy&&list.Length==0&&host.Status=="Ready to receive"?"No device yet · Connect to your phone’s Wi-Fi":host.Status;
+            !busy&&list.Length==0&&host.Status=="Ready to receive"?"No device yet · Click Find phones":host.Status;
         progress.Width=progress.Parent.ClientSize.Width*Math.Max(0,Math.Min(100,host.Percent))/100;
         targets.Enabled=!busy&&list.Length>0;
         send.Enabled=!busy&&files.Length>0&&targets.SelectedItem is Peer;
@@ -267,6 +287,79 @@ internal sealed class Desktop:Form {
         if(disposing&&!IsDisposed){tick.Dispose();host?.Dispose();tray.Visible=false;tray.Dispose();}
         base.Dispose(disposing);
     }
+    sealed class SearchWindow : Form {
+        readonly ListBox phones;
+        readonly Button join,rescan;
+        readonly Label state;
+        readonly CancellationTokenSource lifetime=new CancellationTokenSource();
+        readonly string id;
+        readonly byte[] key;
+        CancellationTokenSource scan;
+        Task search;
+        internal Quick Connected;
+        bool joining;
+        internal SearchWindow(string id,byte[] key){
+            this.id=id;this.key=key;
+            Text="DirectLink  •  Nearby phones";StartPosition=FormStartPosition.CenterParent;
+            BackColor=Bg;ForeColor=Ink;Font=Face(10);FormBorderStyle=FormBorderStyle.FixedDialog;
+            MaximizeBox=MinimizeBox=false;AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
+            ClientSize=new Size(518,377);
+            TextAt(this,"Nearby phones",24,12,458,40,18,Ink,true);
+            TextAt(this,"Enable the RC5 receiver and Bluetooth. Connecting switches this PC to the phone’s temporary Wi-Fi, without a router.",24,56,472,56,10,Muted);
+            phones=Put(this,new ListBox{BackColor=Card,ForeColor=Ink,BorderStyle=BorderStyle.None,
+                Font=Face(12),IntegralHeight=false},24,124,470,104);
+            state=TextAt(this,"",24,232,470,68,10,Accent,true);
+            rescan=ActionAt(this,"Search again",24,310,175,42,Scan);
+            join=ActionAt(this,"Connect",216,310,278,42,Join,true);
+            phones.SelectedIndexChanged+=(s,e)=>join.Enabled=!joining&&phones.SelectedItem is Phone;
+            Shown+=(s,e)=>Scan();
+            FormClosing+=(s,e)=>lifetime.Cancel();
+        }
+        async void Scan(){
+            if(joining||lifetime.IsCancellationRequested)return;
+            phones.Items.Clear();join.Enabled=rescan.Enabled=false;
+            state.Text="Looking for phones with the same pairing password…";
+            var current=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            scan=current;
+            try{
+                search=Task.Run(()=>Phones.Scan(key,id,p=>{
+                    if(current.IsCancellationRequested)return;
+                    BeginInvoke(new Action(()=>{
+                        if(current.IsCancellationRequested||IsDisposed||phones.Items.Cast<Phone>().Any(x=>x.Id==p.Id))return;
+                        phones.Items.Add(p);state.Text="Select the phone and click Connect.";
+                    }));
+                },current.Token));
+                await search;
+                if(!current.IsCancellationRequested&&phones.Items.Count==0)
+                    state.Text="No paired phones found. Check Bluetooth, the receiver and password, or try the manual connection.";
+            }catch{if(!current.IsCancellationRequested)state.Text="Bluetooth unavailable. Enable it or use Connect offline.";}
+            finally{if(!current.IsCancellationRequested)rescan.Enabled=true;}
+        }
+        async void Join(){
+            var phone=phones.SelectedItem as Phone;
+            if(phone==null||joining)return;
+            joining=true;phones.Enabled=rescan.Enabled=join.Enabled=false;
+            scan.Cancel();
+            state.Text="Requesting a private network from "+phone.Name+"…";
+            var token=lifetime.Token;
+            Quick selected=null;
+            try{
+                try{await search;}catch{}
+                token.ThrowIfCancellationRequested();
+                selected=await Task.Run(()=>Phones.Exchange(phone,key,id,Quick.Start,token));
+                token.ThrowIfCancellationRequested();
+                state.Text="Joining the selected phone’s Wi-Fi…";
+                await Task.Run(()=>WifiJoin.Join(selected,token));
+                token.ThrowIfCancellationRequested();
+                Connected=selected;DialogResult=DialogResult.OK;
+            }catch(Exception error){
+                WifiJoin.Leave(selected);
+                if(token.IsCancellationRequested)return;
+                state.Text=error is IOException?error.Message:"Could not connect. Check Bluetooth and the phone receiver.";
+                joining=false;phones.Enabled=rescan.Enabled=join.Enabled=true;
+            }
+        }
+    }
     internal void CheckUI(){
         Application.DoEvents();
         if(!setup.Visible||!password.Visible||!save.Visible)throw new Exception("Pairing page not visible");
@@ -274,7 +367,7 @@ internal sealed class Desktop:Form {
         machine.Text="CI Windows";password.Text="Test-Password-2026";save.PerformClick();
         var clock=Stopwatch.StartNew();
         while(working&&clock.Elapsed.TotalSeconds<40){Application.DoEvents();Thread.Sleep(25);}
-        if(!home.Visible||host==null||!offline.Visible||!pick.Visible||!targets.Visible)throw new Exception("Dashboard unavailable: "+settingsHint.Text);
+        if(!home.Visible||host==null||!offline.Visible||!nearby.Visible||!pick.Visible||!targets.Visible)throw new Exception("Dashboard unavailable: "+settingsHint.Text);
         Queue(new[]{Application.ExecutablePath});Application.DoEvents();
         using(var image=new Bitmap(Width,Height)){DrawToBitmap(image,ClientRectangle);image.Save("dashboard.png");}
         Close();Application.DoEvents();if(Visible||!tray.Visible)throw new Exception("Tray failed");Restore();if(!Visible)throw new Exception("Restore failed");

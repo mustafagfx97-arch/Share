@@ -1,6 +1,7 @@
 package com.directlink;
 import java.net.*;
 import java.io.*;
+import java.nio.file.*;
 import java.util.*;
 import java.security.*;
 class Interop {
@@ -40,8 +41,22 @@ class Interop {
         }
         System.out.println("PASS offline PC outbound TCP twice, 10 MB both directions, SHA-256 matches");
     }
+    static void quickTest()throws Exception{
+        String phone="d".repeat(32);
+        byte[] hello=Control.hello(phone);
+        Files.move(Files.write(Path.of("hello.tmp"),hello),Path.of("quick.hello"));
+        for(int i=0;i<150&&!Files.exists(Path.of("quick.req"));i++)Thread.sleep(100);
+        byte[] req=Files.readAllBytes(Path.of("quick.req"));
+        Control c=new Control(key,hello,Arrays.copyOf(req,16),phone);
+        Control.Message m=c.open(Arrays.copyOfRange(req,16,req.length),false);
+        check(m.mode==Control.PC&&m.id.equals(pc));
+        Files.write(Path.of("quick.digest"),Wire.mac(key,Wire.utf(c.ssid()),Wire.utf(c.pass())));
+        byte[] answer=c.seal(new Control.Message(Control.PC,phone,"CI Phone",new byte[]{(byte)192,(byte)168,49,1},45977,5200),true);
+        Files.move(Files.write(Path.of("reply.tmp"),answer),Path.of("quick.reply"));
+    }
     public static void main(String[] argv)throws Exception{
         key=Wire.unhex(PairPassword.derive("Test-Password-2026"));
+        quickTest();
         local=InetAddress.getByName("127.0.0.1");
         byte[] nonce=Wire.random(16),query=DeskWire.query(key,nonce);
         try(DatagramSocket s=new DatagramSocket()){

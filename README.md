@@ -1,3 +1,5 @@
+[RC2 screen-off setup and verification](BACKGROUND.md)
+
 > **RC1b download build.** This separately signed installation uses com.directlink.personal.rc. The previous RC1 signing backup could not be recovered. No app logic changed. Use the RC1b signing backup for future updates to this installation. The signing incident report documents the older builds.
 
 # DirectLink 1.0 RC1

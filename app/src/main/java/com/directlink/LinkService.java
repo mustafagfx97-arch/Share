@@ -21,14 +21,18 @@ public class LinkService extends Service {
     byte[] key;
     String id,name;
     int retries;
-    long notified;
+    PowerManager power;
+    int loadAttempts;
+    boolean reloadWhenIdle;
     public IBinder onBind(Intent i){return null;}
     void log(String event){Config.record(this,"events",event,10000);}
     Notification notice(String line){
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),
             PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder b=new Notification.Builder(this,"link").setSmallIcon(R.drawable.ic_link)
-            .setContentTitle("DirectLink").setContentText(line).setContentIntent(open).setOnlyAlertOnce(true).setOngoing(true);
+            .setContentTitle("DirectLink").setContentText(line).setContentIntent(open).setOnlyAlertOnce(true).setOngoing(true)
+            .setVisibility(Notification.VISIBILITY_PRIVATE).setCategory(Notification.CATEGORY_SERVICE);
+        if(Build.VERSION.SDK_INT>=31)b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         if(job!=null)b.addAction(new Notification.Action.Builder(null,"Cancel",PendingIntent.getService(this,2,
                 new Intent(this,LinkService.class).setAction("cancel"),PendingIntent.FLAG_IMMUTABLE)).build());
         return b.build();
@@ -41,9 +45,20 @@ public class LinkService extends Service {
     final BroadcastReceiver changes=new BroadcastReceiver(){
         public void onReceive(Context c,Intent i){
             if(stopped||key==null)return;
-            if(!wifi()&&job!=null)job.cancel("Wi-Fi disconnected. Turn it on and retry.");
+            String action=i.getAction();
+            if(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED.equals(action)||Intent.ACTION_SCREEN_ON.equals(action)
+                    ||Intent.ACTION_SCREEN_OFF.equals(action)||PowerManager.ACTION_POWER_SAVE_MODE_CHANGED.equals(action)){
+                log("interactive="+power.isInteractive()+" idle="+power.isDeviceIdleMode());
+                if(job==null){
+                    if(radio==null&&bt()&&!main.hasCallbacks(retry))reset();
+                    else if(radio!=null){radio.visibility(visible>0);refresh();}
+                }
+                return;
+            }
+            Job active=job;
+            if(!wifi()&&active!=null)active.cancel("Wi-Fi disconnected. Turn it on and retry.");
             if(BluetoothAdapter.ACTION_STATE_CHANGED.equals(i.getAction())){
-                if(!bt()&&job!=null&&!job.connected)job.cancel("Bluetooth disconnected during setup.");
+                if(!bt()&&active!=null&&!active.connected)active.cancel("Bluetooth disconnected during setup.");
                 reset();
             }else if(job==null)refresh();
         }
@@ -52,12 +67,21 @@ public class LinkService extends Service {
         super.onCreate();
         getSystemService(NotificationManager.class).createNotificationChannel(
             new NotificationChannel("link","Device connection",NotificationManager.IMPORTANCE_LOW));
-        startForeground(10,notice("Starting receiver"));
+        power=getSystemService(PowerManager.class);
+        startForeground(10,notice("Starting receiver"),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
         live=this;state="Starting receiver";
         IntentFilter f=new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED);
         f.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
+        f.addAction(Intent.ACTION_SCREEN_ON);
+        f.addAction(Intent.ACTION_SCREEN_OFF);
+        f.addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED);
+        f.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
         if(Build.VERSION.SDK_INT>=33)registerReceiver(changes,f,Context.RECEIVER_EXPORTED);
         else registerReceiver(changes,f);
+        loadPairing();
+    }
+    void loadPairing(){
+        if(stopped)return;
         worker.execute(()->{
             try{
                 Downloads.recover(this);
@@ -67,7 +91,16 @@ public class LinkService extends Service {
                     key=loaded;id=Config.id(this);name=Config.name(this);
                     log("service started");reset();main.post(health);
                 });
-            }catch(Exception e){status("Enter your pairing password in Settings.");}
+            }catch(Exception e){
+                main.post(()->{
+                    if(stopped)return;
+                    log("startup "+e.getClass().getSimpleName());
+                    if(loadAttempts++<3){
+                        status("Waiting for Android to unlock pairing");
+                        main.postDelayed(this::loadPairing,5000L*loadAttempts);
+                    }else status("Enter your pairing password in Settings.");
+                });
+            }
         });
     }
     public int onStartCommand(Intent i,int flags,int startId){
@@ -86,12 +119,18 @@ public class LinkService extends Service {
         if(Config.missing(this).length>0)status("Allow Nearby devices in Settings");
         else if(!bt())status("Turn on Bluetooth for discovery");
         else if(!wifi())status("Turn on Wi-Fi to transfer");
-        else if(radio!=null&&radio.advertising)status("Ready to receive");
+        else if(radio!=null&&radio.advertising){
+            if(!radio.scanning)status("Receiver on · Retrying discovery");
+            else if(power.isDeviceIdleMode()&&!power.isIgnoringBatteryOptimizations(getPackageName()))
+                status("Android idle · Reception may be delayed");
+            else status("Ready to receive · Background on");
+        }
     }
     final Runnable retry=this::reset;
     void reset(){
         if(stopped||key==null)return;
         main.removeCallbacks(retry);
+        if(job!=null){reloadWhenIdle=true;return;}
         Radio old=radio;radio=null;
         if(old!=null)old.close();
         if(Config.missing(this).length!=0||!bt()){refresh();return;}
@@ -102,6 +141,7 @@ public class LinkService extends Service {
     void radioFailed(Radio source,String reason){
         main.post(()->{
             if(stopped||source!=radio)return;
+            if(job!=null){reloadWhenIdle=true;log(reason);return;}
             radio=null;if(source!=null)source.close();
             log(reason);status(reason+" · Retrying");
             main.removeCallbacks(retry);
@@ -112,7 +152,7 @@ public class LinkService extends Service {
         public void run(){
             if(stopped)return;
             if(radio!=null&&radio.advertising){
-                retries=0;radio.visibility(visible>0);
+                retries=0;radio.prune();radio.visibility(visible>0);
                 if(job==null&&(!wifi()||!bt()))refresh();
             }else if(radio==null&&bt()&&!main.hasCallbacks(retry)&&Config.missing(LinkService.this).length==0)reset();
             Job current=job;
@@ -120,7 +160,7 @@ public class LinkService extends Service {
                 if(SystemClock.elapsedRealtime()-current.active>90000)current.cancel("Transfer timed out. Retry.");
                 else status(current.phase+" · "+current.percent());
             }
-            main.postDelayed(this,2500);
+            main.postDelayed(this,current!=null?2500:30000);
         }
     };
     static void show(boolean show){
@@ -129,7 +169,13 @@ public class LinkService extends Service {
     }
     synchronized boolean reserve(Job j){
         if(job!=null||stopped)return false;
-        last="";job=j;worker.execute(j);return true;
+        if(j.recipient==null){
+            j.keepAwake();
+            log("authenticated offer interactive="+power.isInteractive()+" idle="+power.isDeviceIdleMode());
+        }
+        last="";job=j;
+        main.removeCallbacks(health);main.postDelayed(health,2500);
+        worker.execute(j);return true;
     }
     synchronized void finish(Job j,String summary){
         if(job!=j)return;
@@ -137,6 +183,7 @@ public class LinkService extends Service {
         Config.record(this,"history",summary,32000);
         main.post(()->{
             if(stopped)return;
+            if(reloadWhenIdle){reloadWhenIdle=false;reset();return;}
             refresh();
             if(radio!=null){radio.lastProbe.clear();radio.visibility(visible>0);}
         });
@@ -146,11 +193,18 @@ public class LinkService extends Service {
             int mode=Control.PROBE;
             if(from.mode!=Control.PROBE){
                 if(!wifi())mode=Control.NO_WIFI;
-                else if(reserve(new Job(this,control,from,answer)))return;
-                else mode=Control.BUSY;
+                else{
+                    Job inbound=new Job(this,control,from,answer);
+                    if(reserve(inbound))return;
+                    mode=Control.BUSY;
+                }
             }
             answer.complete(control.seal(new Control.Message(mode,id,name),true));
         }catch(Exception e){answer.completeExceptionally(e);}
+    }
+    public void onTaskRemoved(Intent root){
+        log("task removed · receiver retained");
+        super.onTaskRemoved(root);
     }
     public void onDestroy(){
         stopped=true;

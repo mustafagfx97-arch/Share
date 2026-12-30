@@ -9,7 +9,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
 
-/** Advertise while the foreground service lives. Scan and probe only for a visible picker. */
+/** Advertise while the foreground service lives. A filtered scan tracks presence independently of the activity. */
 @SuppressWarnings("deprecation")
 final class Radio implements AutoCloseable {
     static final class Peer {
@@ -34,7 +34,22 @@ final class Radio implements AutoCloseable {
     final ExecutorService probes=Executors.newSingleThreadExecutor();
     final Set<BluetoothGatt> connections=ConcurrentHashMap.newKeySet();
     BluetoothGattServer server;
-    volatile boolean closed,advertising,scanning;
+    volatile boolean closed,advertising,scanning,foreground;
+    private int scanFailures;
+    // Distinguish a stopped scanner from the server. A scan failure must not
+    // tear down an incoming negotiation or make the phone disappear.
+    private void scanFailed(int status){
+        main.post(()->{
+            if(closed)return;
+            scanning=false;
+            service.log("scan retry code="+status);
+            main.removeCallbacks(restartScan);
+            main.postDelayed(restartScan, Math.min(120000L, 30000L << Math.min(2,scanFailures++)));
+            service.refresh();
+        });
+    }
+    private final Runnable restartScan=()->visibility(foreground);
+
     Radio(LinkService service) {
         this.service=service;
         adapter=service.getSystemService(BluetoothManager.class).getAdapter();
@@ -49,13 +64,25 @@ final class Radio implements AutoCloseable {
         main.postDelayed(()->{if(!advertising)fail("Bluetooth startup timed out");},12000);
     }
     void fail(String message){if(!closed)service.radioFailed(this,message);}
-    final AdvertiseCallback adverts=new AdvertiseCallback(){
-        public void onStartSuccess(AdvertiseSettings settings){
-            if(closed)return;
+    final AdvertisingSetCallback adverts=new AdvertisingSetCallback(){
+        public void onAdvertisingSetStarted(AdvertisingSet set,int power,int code){
+            if(closed){stopAd();return;}
+            if(code!=ADVERTISE_SUCCESS||set==null){fail("Bluetooth broadcast failed ("+code+")");return;}
             advertising=true;service.refresh();service.log("advertising");
         }
-        public void onStartFailure(int code){fail("Bluetooth broadcast failed ("+code+")");}
+        public void onAdvertisingSetStopped(AdvertisingSet set){
+            advertising=false;
+            if(!closed)fail("Bluetooth broadcast stopped");
+        }
+        public void onAdvertisingEnabled(AdvertisingSet set,boolean enabled,int status){
+            if(!closed&&(!enabled||status!=ADVERTISE_SUCCESS)){
+                advertising=false;fail("Bluetooth broadcast interrupted");
+            }
+        }
     };
+    void stopAd(){
+        try{adapter.getBluetoothLeAdvertiser().stopAdvertisingSet(adverts);}catch(Exception ignored){}
+    }
     static final class Slot {
         final byte[] challenge;
         final CompletableFuture<byte[]> reply=new CompletableFuture<>();
@@ -73,10 +100,11 @@ final class Radio implements AutoCloseable {
                 if(closed)return;
                 try{
                     if(result!=0)throw new IOException();
-                    AdvertiseSettings settings=new AdvertiseSettings.Builder().setConnectable(true)
-                        .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED).build();
+                    AdvertisingSetParameters settings=new AdvertisingSetParameters.Builder()
+                        .setLegacyMode(true).setConnectable(true).setScannable(true)
+                        .setInterval(AdvertisingSetParameters.INTERVAL_MEDIUM).build();
                     AdvertiseData data=new AdvertiseData.Builder().addServiceUuid(new ParcelUuid(Control.SERVICE)).build();
-                    adapter.getBluetoothLeAdvertiser().startAdvertising(settings,data,adverts);
+                    adapter.getBluetoothLeAdvertiser().startAdvertisingSet(settings,data,null,null,null,adverts);
                 }catch(Exception e){fail("BLE advertising unavailable");}
             });
         }
@@ -113,22 +141,28 @@ final class Radio implements AutoCloseable {
                     slot.used=true;
                 }
                 respond(d,request,new byte[0]);
+                // The peer is authenticated. Keep the CPU available through the
+                // handoff from the BLE callback to the receiver worker.
                 service.offer(control,from,slot.reply);
             }catch(Exception e){respond(d,request,null);}
         }
     };
     final ScanCallback scan=new ScanCallback(){
-        public void onScanFailed(int error){scanning=false;fail("Bluetooth scan failed ("+error+")");}
+        public void onScanFailed(int error){scanFailed(error);}
         public void onScanResult(int type,ScanResult result){
             if(closed||!scanning||service.job!=null||probes.isShutdown())return;
+            scanFailures=0;
             BluetoothDevice device=result.getDevice();
             long now=SystemClock.elapsedRealtime();
             for(Peer p:online.values())if(p.device.equals(device))p.seen=now;
-            if(probing.size()>=6||now-lastProbe.getOrDefault(device,-60000L)<20000||!probing.add(device))return;
+            // Repeated GATT connections would wake a sleeping peer. While hidden,
+            // only listen for filtered advertisements and refresh previously
+            // authenticated entries. Always verify the recipient again on send.
+            if(!foreground||probing.size()>=6||now-lastProbe.getOrDefault(device,-60000L)<20000||!probing.add(device))return;
             lastProbe.put(device,now);
             probes.execute(()->{
                 try{
-                    if(service.job!=null||closed||!scanning)return;
+                    if(service.job!=null||closed||!scanning||!foreground){lastProbe.remove(device);return;}
                     Exchange x=request(device,null,Control.PROBE);
                     if(x.msg.mode==Control.PROBE&&!closed)online.put(x.msg.id,new Peer(x.msg,device));
                 }catch(Exception e){lastProbe.put(device,SystemClock.elapsedRealtime()-14000);service.log("probe unconfirmed");}
@@ -137,20 +171,28 @@ final class Radio implements AutoCloseable {
         }
     };
     void visibility(boolean visible){
-        if(closed||visible==scanning)return;
+        if(closed)return;
+        if(visible&&!foreground)lastProbe.clear();
+        foreground=visible;
+        if(scanning||main.hasCallbacks(restartScan))return;
         try{
-            if(visible){
-                ScanFilter filter=new ScanFilter.Builder().setServiceUuid(new ParcelUuid(Control.SERVICE)).build();
-                ScanSettings settings=new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build();
-                adapter.getBluetoothLeScanner().startScan(Collections.singletonList(filter),settings,scan);
-            }else adapter.getBluetoothLeScanner().stopScan(scan);
-            scanning=visible;
-        }catch(Exception e){fail("Bluetooth scan unavailable");}
+            ScanFilter filter=new ScanFilter.Builder().setServiceUuid(new ParcelUuid(Control.SERVICE)).build();
+            // One filtered scan survives screen-off. Android can reduce the
+            // duty cycle while backgrounded. Avoid scan restart quotas.
+            ScanSettings settings=new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).build();
+            adapter.getBluetoothLeScanner().startScan(Collections.singletonList(filter),settings,scan);
+            scanning=true;
+            service.log("filtered scan active");
+            service.refresh();
+        }catch(Exception e){scanFailed(-1);}
     }
-    List<Peer> peers(){
+    void prune(){
         long now=SystemClock.elapsedRealtime();
         online.values().removeIf(p->now-p.seen>18000);
         lastProbe.values().removeIf(t->now-t>90000);
+    }
+    List<Peer> peers(){
+        prune();
         ArrayList<Peer> list=new ArrayList<>(online.values());
         list.sort(Comparator.comparing(Peer::label));return list;
     }
@@ -197,7 +239,7 @@ final class Radio implements AutoCloseable {
     public void close(){
         closed=true;main.removeCallbacksAndMessages(null);probes.shutdownNow();disconnect();
         try{if(scanning)adapter.getBluetoothLeScanner().stopScan(scan);}catch(Exception ignored){}
-        try{adapter.getBluetoothLeAdvertiser().stopAdvertising(adverts);}catch(Exception ignored){}
+        stopAd();
         try{server.close();}catch(Exception ignored){}
         online.clear();slots.clear();
     }

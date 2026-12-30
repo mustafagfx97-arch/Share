@@ -18,7 +18,8 @@ public class MainActivity extends LibraryActivity {
     final ArrayList<Downloads.Item> selection=new ArrayList<>();
     LinearLayout root,nav,devices;
     ScrollView scroll;
-    TextView line,detail;
+    TextView line,detail,backgroundInfo;
+    Button battery;
     ProgressBar bar;
     String listKey="",selectedId;
     Job submitted;
@@ -41,6 +42,8 @@ public class MainActivity extends LibraryActivity {
         super.onResume();LinkService.show(true);
         if(Config.enabled(this)&&LinkService.live==null)enable();
         if(tab==2)load();
+        if(tab==4)updateBackground();
+        listKey="";
         h.post(pulse);
     }
     protected void onPause(){super.onPause();LinkService.show(false);h.removeCallbacks(pulse);}
@@ -59,7 +62,7 @@ public class MainActivity extends LibraryActivity {
             cell.addView(text(this,TABS[k],11,k==tab?ACCENT:MUTED,k==tab));
             cell.setOnClickListener(v->page(dest));nav.addView(cell,new LinearLayout.LayoutParams(0,-2,1));
         }
-        add(root,tag(this,"DIRECTLINK    /    1.0 RC"),0);
+        add(root,tag(this,"DIRECTLINK    /    1.0 RC2"),0);
         add(root,title(this,TABS[index],32),6);
         if(tab==2){library(root);return;}
         if(tab==3){
@@ -109,6 +112,10 @@ public class MainActivity extends LibraryActivity {
                 if(this instanceof ShareActivity)finish();else page(0);
             }),14);
             return;
+        }
+        if(tab==0&&!exempt()){
+            add(devices,button(this,"Allow screen-off reception",false,this::allowBackground),12);
+            add(devices,caption(this,"Optional · Android may limit reception during deep sleep. Allowing it can use more battery."),6);
         }
         if(tab==1){
             if(loading){add(devices,caption(this,"Reading file details…"),16);return;}
@@ -210,15 +217,43 @@ public class MainActivity extends LibraryActivity {
             Config.p(this).edit().putBoolean("enabled",false).apply();
             stopService(new Intent(this,LinkService.class));page(4);
         }),8);
+        section(root,"Screen-off reception");
+        backgroundInfo=caption(this,"");
+        add(root,backgroundInfo,8);
+        battery=button(this,"Allow screen-off reception",true,this::allowBackground);
+        add(root,battery,12);
+        updateBackground();
+        if("HONOR".equalsIgnoreCase(Build.MANUFACTURER)||"HONOR".equalsIgnoreCase(Build.BRAND))
+            add(root,caption(this,"Honor · Settings → App launch → DirectLink 1.0 RC2 → Manage manually. Turn on Auto-launch, Secondary launch and Run in background."),10);
+        add(root,button(this,"Android app settings",false,()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))),14);
         section(root,"Connection");
         setting("chooser","Android Wi-Fi approval on sender");
         setting("autoBand","Let Android choose the band");
         setting("lan","Send over existing shared Wi-Fi only");
         add(root,caption(this,"Default · Wi-Fi Direct, preferably 5 GHz. Android may ask the sender to approve Wi-Fi if direct joining fails. Enable approval to use it first. Shared Wi-Fi mode skips group creation."),8);
-        section(root,"Background reception");
-        add(root,caption(this,"Keep Bluetooth and Wi-Fi on. If reception stops when locked, allow unrestricted battery use. On Honor, set App launch to manual and enable all three launch options."),8);
-        add(root,button(this,"Android app settings",false,()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))),14);
         add(root,button(this,"Diagnostics",false,this::diagnostics),8);
+    }
+    boolean exempt(){
+        return getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
+    }
+    void updateBackground(){
+        if(backgroundInfo==null||battery==null)return;
+        boolean allowed=exempt();
+        String receiver=Config.enabled(this)?(LinkService.live==null?"Starting receiver":LinkService.state):"Receiver disabled";
+        String limits=getSystemService(ActivityManager.class).isBackgroundRestricted()?
+            "Android restricts background activity. Check Android app settings.":
+            (allowed?"Battery exemption granted.":"Android may limit reception in deep sleep. Allowing background use may increase battery drain.");
+        backgroundInfo.setText(receiver+"\n"+limits+"\nKeep Bluetooth and Wi-Fi on. You can lock the screen.");
+        battery.setVisibility(allowed?View.GONE:View.VISIBLE);
+    }
+    void allowBackground(){
+        try{
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:"+getPackageName())));
+        }catch(Exception unavailable){
+            try{startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));}
+            catch(Exception ignored){toast(this,"Open App info → Battery → Unrestricted.");}
+        }
     }
     void permissions(){
         List<String> missing=new ArrayList<>(Arrays.asList(Config.missing(this)));
@@ -233,7 +268,7 @@ public class MainActivity extends LibraryActivity {
         else toast(this,"Allow Nearby devices in Android app settings.");
     }
     void diagnostics(){
-        String report="DirectLink 1.0 RC · API "+Build.VERSION.SDK_INT+" · "+Build.MANUFACTURER
+        String report="DirectLink 1.0 RC2 · API "+Build.VERSION.SDK_INT+" · "+Build.MANUFACTURER
             +"\nBattery exemption "+getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())
             +"\nPermissions missing "+Config.missing(this).length+"\n"+Config.p(this).getString("events","");
         new AlertDialog.Builder(this).setTitle("Connection events").setMessage(report)

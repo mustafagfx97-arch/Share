@@ -8,7 +8,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 /** Service-owned, single-flight transaction. A retry never replays file bytes automatically. */
-final class Job implements Runnable {
+class Job implements Runnable {
     final LinkService s;
     final String peer,peerId;
     final Radio.Peer recipient;
@@ -26,6 +26,14 @@ final class Job implements Runnable {
     volatile WifiPath path;
     volatile Thread thread;
     volatile InputStream source;
+    private PowerManager.WakeLock cpu;
+    void keepAwake(){
+        if(cpu==null){
+            cpu=s.getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"DirectLink:transfer");
+            cpu.setReferenceCounted(false);
+        }
+        cpu.acquire(60*60*1000L);
+    }
 
     Job(LinkService s,Radio.Peer recipient,List<Downloads.Item> files){
         this.s=s;this.recipient=recipient;this.files=new ArrayList<>(files);
@@ -167,17 +175,20 @@ final class Job implements Runnable {
         }
         if(q==null)throw new IOException();
         close(listener);established(socket);phase("Receiving");
+        receiveFiles(q);
+    }
+    void receiveFiles(Wire.Session q)throws Exception{
         while(Transfer.receive(q,(name,expected)->{
             check();start(name,expected);return new Downloads(s,name,expected);
         },this::progress))confirmed();
     }
     public void run(){
         thread=Thread.currentThread();
-        PowerManager.WakeLock cpu=s.getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"DirectLink:transfer");
+
         WifiManager.WifiLock wifi=s.getSystemService(WifiManager.class).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF,"DirectLink:transfer");
         boolean success=false;
         try{
-            check();cpu.acquire(60*60*1000L);wifi.acquire();
+            check();if(cpu==null)keepAwake();wifi.acquire();
             if(recipient==null)receive();else send();
             success=true;
         }catch(Exception e){
@@ -189,7 +200,7 @@ final class Job implements Runnable {
             thread=null;close(source);close(socket);close(listener);
             if(path!=null)path.close();
             if(wifi.isHeld())wifi.release();
-            if(cpu.isHeld())cpu.release();
+            if(cpu!=null&&cpu.isHeld())cpu.release();
             String result=success?count+" confirmed · "+transport+" · setup "+(established-started)+" ms":
                 (failure.isEmpty()?hint:failure)+" · "+count+" confirmed";
             s.finish(this,peer+"\n"+result);

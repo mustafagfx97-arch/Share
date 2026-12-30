@@ -76,3 +76,36 @@ service()
 launch()
 find('Your devices')
 print('PASS same-key reinstall, enabled setting and package replacement restart')
+
+# Only the isolated debug emulator contains the permission-protected test receiver.
+import hashlib
+shell('input','keyevent','KEYCODE_HOME')
+shell('input','keyevent','KEYCODE_SLEEP')
+try:
+    for _ in range(15):
+        if 'mWakefulness=Asleep' in shell('dumpsys','power') or 'mWakefulness=Dozing' in shell('dumpsys','power'):
+            break
+        time.sleep(1)
+    else:
+        raise RuntimeError('Display did not turn off')
+    service()
+    shell('am','broadcast','--include-stopped-packages','-a','com.directlink.CHECK','-n',pkg+'/com.directlink.ScreenOffCheck')
+    for _ in range(30):
+        if 'SCREEN_OFF_ACK' in adb('logcat','-d','-s','DirectLinkCI:I'):
+            break
+        time.sleep(1)
+    else:
+        print(adb('logcat','-d','-s','DirectLinkCI:I'))
+        raise RuntimeError('Screen-off receipt missing')
+    digest=shell('sha256sum','/sdcard/Download/DirectLink/DL-screen-off.bin').split()[0]
+    assert digest==hashlib.sha256(bytes(1000000)).hexdigest()
+    print('PASS screen off, encrypted 1 MB loopback, confirmation and MediaStore SHA-256')
+    shell('dumpsys','battery','unplug')
+    shell('dumpsys','deviceidle','force-idle')
+    assert shell('dumpsys','deviceidle','get','deep')=='IDLE'
+    service()
+    print('PASS foreground service present during forced idle (no radio test)')
+finally:
+    shell('dumpsys','deviceidle','unforce')
+    shell('dumpsys','battery','reset')
+    shell('input','keyevent','KEYCODE_WAKEUP')

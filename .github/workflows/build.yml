@@ -1,5 +1,8 @@
 name: Build DirectLink APK
-on: [push, workflow_dispatch]
+on:
+  push:
+    paths-ignore: ['windows/**', '.github/workflows/windows.yml','**.md']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

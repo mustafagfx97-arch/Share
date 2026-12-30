@@ -12,6 +12,27 @@ class Job implements Runnable {
     final LinkService s;
     final String peer,peerId;
     final Radio.Peer recipient;
+    DeskLink.Desktop computer;
+    Wire.Session incomingPC;
+    Job(LinkService s,DeskLink.Desktop pc,Wire.Session incoming,List<Downloads.Item> items){
+        this.s=s;computer=pc;peer=pc.label();peerId=pc.id;incomingPC=incoming;
+        files=items==null?null:new ArrayList<>(items);
+        recipient=null;mode=Control.LAN;answer=null;
+        if(incoming!=null)socket=pc.registration;
+    }
+    void desktop()throws Exception{
+        transport="Local Wi-Fi · PC";
+        hint="Computer unavailable. Check Wi-Fi and the desktop receiver.";
+        if(incomingPC!=null){
+            established(socket);phase("Receiving from computer");
+            incomingPC.send("READY");receiveFiles(incomingPC);
+        }else{
+            phase("Verifying computer");socket=new Socket();
+            DeskWire.Channel link=s.desktop.connect(socket,peerId,computer.ip,"PUSH");
+            hint="Computer busy or offline. Retry in a moment.";
+            Transfer.expect(link.wire,"READY");established(socket);sendFiles(link.wire);
+        }
+    }
     final List<Downloads.Item> files;
     final CompletableFuture<byte[]> answer;
     final int mode;
@@ -71,7 +92,7 @@ class Job implements Runnable {
     void confirmed(){
         endFile=now();count++;
         s.log("confirmed bytes="+bytes+" elapsed_ms="+(endFile-startFile));
-        Config.record(s,"history",(recipient==null?"Received  ":"Sent  ")+file+"\n"+peer+" · "+transport+"\n"+stats(),32000);
+        Config.record(s,"history",(files==null?"Received  ":"Sent  ")+file+"\n"+peer+" · "+transport+"\n"+stats(),32000);
     }
     void route(WifiPath.Route r){
         transport=mode==Control.LAN?"Local Wi-Fi":"Wi-Fi Direct";
@@ -140,6 +161,9 @@ class Job implements Runnable {
         r.verify(socket);
         Wire.Session q=Wire.connect(socket,control.transport(s.id),false,8000);
         q.send(s.id);Transfer.expect(q,peerId);established(socket);
+        sendFiles(q);
+    }
+    void sendFiles(Wire.Session q)throws Exception{
         for(Downloads.Item item:files){
             phase("Sending "+(count+1)+" of "+files.size());
             start(item.name,item.size);
@@ -189,7 +213,7 @@ class Job implements Runnable {
         boolean success=false;
         try{
             check();if(cpu==null)keepAwake();wifi.acquire();
-            if(recipient==null)receive();else send();
+            if(computer!=null)desktop();else if(recipient==null)receive();else send();
             success=true;
         }catch(Exception e){
             s.log("failed "+phase+" "+e.getClass().getSimpleName());

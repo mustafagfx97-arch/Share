@@ -16,6 +16,7 @@ public class LinkService extends Service {
     final Handler main=new Handler(Looper.getMainLooper());
     final ExecutorService worker=Executors.newSingleThreadExecutor();
     volatile Radio radio;
+    volatile DeskLink desktop;
     volatile Job job;
     volatile boolean stopped;
     byte[] key;
@@ -58,7 +59,7 @@ public class LinkService extends Service {
             Job active=job;
             if(!wifi()&&active!=null)active.cancel("Wi-Fi disconnected. Turn it on and retry.");
             if(BluetoothAdapter.ACTION_STATE_CHANGED.equals(i.getAction())){
-                if(!bt()&&active!=null&&!active.connected)active.cancel("Bluetooth disconnected during setup.");
+                if(!bt()&&active!=null&&active.computer==null&&!active.connected)active.cancel("Bluetooth disconnected during setup.");
                 reset();
             }else if(job==null)refresh();
         }
@@ -89,7 +90,9 @@ public class LinkService extends Service {
                 main.post(()->{
                     if(stopped)return;
                     key=loaded;id=Config.id(this);name=Config.name(this);
-                    log("service started");reset();main.post(health);
+                    log("service started");
+                    desktop=new DeskLink(this);desktop.start();
+                    reset();main.post(health);
                 });
             }catch(Exception e){
                 main.post(()->{
@@ -106,7 +109,7 @@ public class LinkService extends Service {
     public int onStartCommand(Intent i,int flags,int startId){
         if(!Config.enabled(this)){stopSelf();return START_NOT_STICKY;}
         if(i!=null&&"cancel".equals(i.getAction())){Job j=job;if(j!=null)j.cancel("Canceled");}
-        else if(i!=null&&"retry".equals(i.getAction())&&job==null)reset();
+        else if(i!=null&&"retry".equals(i.getAction())&&job==null){reset();if(desktop!=null)desktop.refresh();}
         return START_STICKY;
     }
     boolean bt(){
@@ -117,7 +120,7 @@ public class LinkService extends Service {
     void refresh(){
         if(job!=null||stopped)return;
         if(Config.missing(this).length>0)status("Allow Nearby devices in Settings");
-        else if(!bt())status("Turn on Bluetooth for discovery");
+        else if(!bt())status("Bluetooth off · PC uses Wi-Fi");
         else if(!wifi())status("Turn on Wi-Fi to transfer");
         else if(radio!=null&&radio.advertising){
             if(!radio.scanning)status("Receiver on · Retrying discovery");
@@ -166,10 +169,11 @@ public class LinkService extends Service {
     static void show(boolean show){
         visible=Math.max(0,visible+(show?1:-1));
         LinkService s=live;if(s!=null&&s.radio!=null)s.radio.visibility(visible>0);
+        if(show&&s!=null&&s.desktop!=null)s.desktop.refresh();
     }
     synchronized boolean reserve(Job j){
         if(job!=null||stopped)return false;
-        if(j.recipient==null){
+        if(j.files==null){
             j.keepAwake();
             log("authenticated offer interactive="+power.isInteractive()+" idle="+power.isDeviceIdleMode());
         }
@@ -183,6 +187,7 @@ public class LinkService extends Service {
         Config.record(this,"history",summary,32000);
         main.post(()->{
             if(stopped)return;
+            if(desktop!=null)desktop.refresh();
             if(reloadWhenIdle){reloadWhenIdle=false;reset();return;}
             refresh();
             if(radio!=null){radio.lastProbe.clear();radio.visibility(visible>0);}
@@ -212,6 +217,7 @@ public class LinkService extends Service {
         main.removeCallbacksAndMessages(null);
         unregisterReceiver(changes);
         Job j=job;if(j!=null)j.cancel("Receiver stopped");
+        if(desktop!=null)desktop.close();
         if(radio!=null)radio.close();
         worker.shutdownNow();log("service stopped");super.onDestroy();
     }

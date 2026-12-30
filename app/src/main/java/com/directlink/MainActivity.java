@@ -62,7 +62,7 @@ public class MainActivity extends LibraryActivity {
             cell.addView(text(this,TABS[k],11,k==tab?ACCENT:MUTED,k==tab));
             cell.setOnClickListener(v->page(dest));nav.addView(cell,new LinearLayout.LayoutParams(0,-2,1));
         }
-        add(root,tag(this,"DIRECTLINK    /    1.0 RC2"),0);
+        add(root,tag(this,"DIRECTLINK    /    1.0 RC3"),0);
         add(root,title(this,TABS[index],32),6);
         if(tab==2){library(root);return;}
         if(tab==3){
@@ -83,6 +83,7 @@ public class MainActivity extends LibraryActivity {
         LinkService s=LinkService.live;
         Job j=s==null?null:s.job;
         Radio radio=s==null?null:s.radio;
+        List<DeskLink.Desktop> pcs=s==null||s.desktop==null?Collections.emptyList():s.desktop.list();
         List<Radio.Peer> peers=radio==null?Collections.emptyList():radio.peers();
         bar.setVisibility(j==null?View.GONE:View.VISIBLE);
         if(j!=null){
@@ -96,6 +97,7 @@ public class MainActivity extends LibraryActivity {
                 +"\n"+(Config.p(this).getBoolean("lan",false)?"Shared Wi-Fi":"Wi-Fi Direct"):LinkService.last);
         }
         String key=tab+"/"+j+"/"+LinkService.state+"/"+selection.size()+"/"+loading+"/"+LinkService.last;
+        for(DeskLink.Desktop pc:pcs)key+=pc.id+pc.name;
         for(Radio.Peer p:peers)key+=p.id+p.name+p.device.getAddress();
         if(key.equals(listKey))return;
         listKey=key;devices.removeAllViews();
@@ -127,7 +129,12 @@ public class MainActivity extends LibraryActivity {
             if(selection.isEmpty())return;
         }
         section(devices,tab==0?"Your devices":"Send to");
-        if(peers.isEmpty())add(devices,caption(this,"Looking for devices with the same password. Check Bluetooth and the receiver notification."),10);
+        for(DeskLink.Desktop pc:pcs)add(devices,button(this,"PC   ·   "+pc.label(),tab==1,()->{
+            if(tab==0){selectedId=pc.id;pick();}
+            else sendPC(pc.id);
+        }),10);
+        if(pcs.isEmpty())add(devices,caption(this,"For a computer, open DirectLink on Windows with the same password and local network."),10);
+        if(peers.isEmpty()&&pcs.isEmpty())add(devices,caption(this,"Looking for devices with the same password. Check Bluetooth and the receiver notification."),10);
         for(Radio.Peer p:peers)add(devices,button(this,p.label(),tab==1,()->{
             if(tab==0){selectedId=p.id;pick();}
             else send(p);
@@ -137,6 +144,15 @@ public class MainActivity extends LibraryActivity {
             catch(Exception e){toast(this,"Restart the receiver from Settings.");}
         }),18);
         if(this instanceof ShareActivity)add(devices,button(this,"Done",false,this::finish),10);
+    }
+    void sendPC(String id){
+        LinkService service=LinkService.live;
+        DeskLink.Desktop pc=service==null||service.desktop==null?null:service.desktop.peers.get(id);
+        if(pc==null||selection.isEmpty()){toast(this,"Computer offline. Try again.");return;}
+        Job next=new Job(service,pc,null,selection);
+        if(service.reserve(next))submitted=next;
+        else toast(this,"Another transfer is active.");
+        update();
     }
     void send(Radio.Peer peer){
         LinkService service=LinkService.live;
@@ -170,7 +186,8 @@ public class MainActivity extends LibraryActivity {
                 if(parsed.isEmpty()){toast(this,"Unable to read the selection.");return;}
                 if(tab==1)update();
                 LinkService s=LinkService.live;
-                if(auto!=null&&tab==1&&s!=null&&s.radio!=null){
+                if(auto!=null&&tab==1&&s!=null&&s.desktop!=null&&s.desktop.peers.containsKey(auto))sendPC(auto);
+                else if(auto!=null&&tab==1&&s!=null&&s.radio!=null){
                     Radio.Peer p=s.radio.online.get(auto);if(p!=null)send(p);
                 }
             });
@@ -224,7 +241,7 @@ public class MainActivity extends LibraryActivity {
         add(root,battery,12);
         updateBackground();
         if("HONOR".equalsIgnoreCase(Build.MANUFACTURER)||"HONOR".equalsIgnoreCase(Build.BRAND))
-            add(root,caption(this,"Honor · Settings → App launch → DirectLink 1.0 RC2 → Manage manually. Turn on Auto-launch, Secondary launch and Run in background."),10);
+            add(root,caption(this,"Honor · Settings → App launch → DirectLink 1.0 RC3 → Manage manually. Turn on Auto-launch, Secondary launch and Run in background."),10);
         add(root,button(this,"Android app settings",false,()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))),14);
         section(root,"Connection");
         setting("chooser","Android Wi-Fi approval on sender");
@@ -268,7 +285,7 @@ public class MainActivity extends LibraryActivity {
         else toast(this,"Allow Nearby devices in Android app settings.");
     }
     void diagnostics(){
-        String report="DirectLink 1.0 RC2 · API "+Build.VERSION.SDK_INT+" · "+Build.MANUFACTURER
+        String report="DirectLink 1.0 RC3 · API "+Build.VERSION.SDK_INT+" · "+Build.MANUFACTURER
             +"\nBattery exemption "+getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())
             +"\nPermissions missing "+Config.missing(this).length+"\n"+Config.p(this).getString("events","");
         new AlertDialog.Builder(this).setTitle("Connection events").setMessage(report)

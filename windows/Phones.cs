@@ -33,6 +33,14 @@ internal static class Phones {
             return operation.GetResults();
         }finally{if(operation.Status!=AsyncStatus.Started)operation.Close();}
     }
+    internal static void CheckProjection(){
+        using(var writer=new DataWriter()){
+            writer.WriteBytes(new byte[]{5,42});
+            using(var reader=DataReader.FromBuffer(writer.DetachBuffer())){
+                if(reader.ReadByte()!=5||reader.ReadByte()!=42)throw new IOException("WinRT buffer failure");
+            }
+        }
+    }
     static byte[] Read(GattCharacteristic c,CancellationToken stop,int ms){
         var result=Complete(c.ReadValueAsync(BluetoothCacheMode.Uncached),stop,ms);
         if(result.Status!=GattCommunicationStatus.Success||result.Value==null||result.Value.Length>160)throw new IOException("Phone did not reply. Check Bluetooth.");

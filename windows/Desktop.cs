@@ -120,7 +120,7 @@ internal sealed class Desktop:Form {
         progress=Put(bar,new Panel{BackColor=Accent},0,0,0,5);
         TextAt(home,"Send to",0,121,215,33,14,Ink,true);
         nearby=ActionAt(home,"Find phones",409,114,185,39,FindPhones,true);
-        offline=ActionAt(home,"Connect offline",233,114,168,39,()=>host?.ConnectOffline());
+        offline=ActionAt(home,"Manual link",233,114,168,39,()=>host?.ConnectOffline());
         targets=Put(home,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Font=Face(12),FlatStyle=FlatStyle.Flat,
             BackColor=Sub,ForeColor=Ink},0,162,594,36);
         var drop=Put(home,new Panel{BackColor=Card},0,209,594,99);
@@ -332,7 +332,7 @@ internal sealed class Desktop:Form {
                 await search;
                 if(!current.IsCancellationRequested&&phones.Items.Count==0)
                     state.Text="No paired phones found. Check Bluetooth, the receiver and password, or try the manual connection.";
-            }catch{if(!current.IsCancellationRequested)state.Text="Bluetooth unavailable. Enable it or use Connect offline.";}
+            }catch{if(!current.IsCancellationRequested)state.Text="Bluetooth unavailable. Enable it or use Manual link.";}
             finally{if(!current.IsCancellationRequested)rescan.Enabled=true;}
         }
         async void Join(){
@@ -368,6 +368,16 @@ internal sealed class Desktop:Form {
         var clock=Stopwatch.StartNew();
         while(working&&clock.Elapsed.TotalSeconds<40){Application.DoEvents();Thread.Sleep(25);}
         if(!home.Visible||host==null||!offline.Visible||!nearby.Visible||!pick.Visible||!targets.Visible)throw new Exception("Dashboard unavailable: "+settingsHint.Text);
+        using(var picker=new SearchWindow(id,key)){
+            picker.Show(this);Application.DoEvents();
+            if(!picker.Visible)throw new Exception("Phone picker unavailable");
+            using(var screen=new Bitmap(picker.Width,picker.Height)){
+                picker.DrawToBitmap(screen,picker.ClientRectangle);screen.Save("phones.png");
+            }
+            picker.Close();Application.DoEvents();
+        }
+        // Exercise the actual WinRT buffer projection even on a runner without a BLE adapter.
+        Phones.CheckProjection();
         Queue(new[]{Application.ExecutablePath});Application.DoEvents();
         using(var image=new Bitmap(Width,Height)){DrawToBitmap(image,ClientRectangle);image.Save("dashboard.png");}
         Close();Application.DoEvents();if(Visible||!tray.Visible)throw new Exception("Tray failed");Restore();if(!Visible)throw new Exception("Restore failed");

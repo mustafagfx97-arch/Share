@@ -89,8 +89,8 @@ internal sealed class Host : IDisposable {
             var hosts=new HashSet<IPAddress>();
             if(target!=null)hosts.Add(target.Address);
             else{
-            foreach(var gateway in info.GatewayAddresses)hosts.Add(gateway.Address);
-            try{foreach(var address in info.DhcpServerAddresses)hosts.Add(address);}catch(NetworkInformationException){}
+                foreach(var gateway in info.GatewayAddresses)hosts.Add(gateway.Address);
+                try{foreach(var address in info.DhcpServerAddresses)hosts.Add(address);}catch(NetworkInformationException){}
             }
             foreach(var u in info.UnicastAddresses){
                 if(u.Address.AddressFamily!=AddressFamily.InterNetwork)continue;
@@ -139,7 +139,7 @@ internal sealed class Host : IDisposable {
                     if(pinned!=null&&!candidates.Contains(pinned))break;
                     Thread.Sleep(pinned==null?2000:700);
                 }
-                OfflineHint=target==null?"Join DIRECT-DL on Wi-Fi and click Connect offline":"Disconnected · Use Find phones to reconnect";
+                OfflineHint=target==null?"Join DIRECT-DL on Wi-Fi and click Manual link":"Disconnected · Use Find phones to reconnect";
             }catch{OfflineHint="Check the Wi-Fi adapter and try again";}
             finally{
                 WifiJoin.Leave(target);

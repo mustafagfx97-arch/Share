@@ -4,6 +4,7 @@ on:
     paths:
       - 'windows/**'
       - '.github/workflows/windows.yml'
+      - 'app/src/main/java/com/directlink/Control.java'
       - 'app/src/main/java/com/directlink/DeskWire.java'
       - 'app/src/main/java/com/directlink/Transfer.java'
       - 'app/src/main/java/com/directlink/Wire.java'
@@ -32,4 +33,5 @@ jobs:
             DirectLink-Windows-x64.exe
             setup.png
             dashboard.png
+            phones.png
           if-no-files-found: error

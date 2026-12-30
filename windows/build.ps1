@@ -30,5 +30,5 @@ if ($check.ExitCode -ne 0) {
     if(Test-Path ui-error.txt){ Get-Content ui-error.txt }
     throw 'Windows smoke test failed'
 }
-Write-Host "PASS Windows forms, DPAPI, file choice, tray background and restore"
+Write-Host "PASS Windows forms, WinRT buffers, phone picker, DPAPI, file choice, tray background and restore"
 Get-FileHash DirectLink-Windows-x64.exe | Format-List

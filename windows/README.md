@@ -1,16 +1,32 @@
-# DirectLink for Windows · 1.0 RC2 and Android RC4
+# DirectLink for Windows · 1.0 RC3 and Android RC5
 
-Run DirectLink-Windows-x64-RC2.exe on Windows 10 or 11 x64 with the built-in .NET Framework 4.8 or newer. Keep the EXE in a permanent location if you choose automatic login startup. There is no installer or administrative service. This preview has no publisher certificate. Check the digest in the release notes before use.
+Run DirectLink-Windows-x64-RC3.exe on Windows 10 or 11 x64 with the built-in .NET Framework 4.8 or newer. Keep the EXE in a permanent location if you choose automatic login startup. There is no installer or administrative service. This preview has no publisher certificate. Check the digest in the release notes before use.
 
-## Without a router or an internet connection
+## Find phones · no internet or router required
 
-1. Quit the old Windows app using Exit in the system tray. Launch the new executable from its permanent location. If you want login startup, save Settings again to update the executable path. Install the signed RC4 Android update over RC3 and enable the receiver. The same long, private pairing password must be saved on both devices.
-2. Enable Wi-Fi on both devices. On one phone open Devices and tap **Connect PC offline**. The phone creates a temporary Wi-Fi Direct group. Stop any other hotspot first. If creation fails, enable Location and try Settings → Let Android choose the band.
+1. Exit the previous Windows build using the tray menu. Start the new EXE and update the phone over RC4. Keep the same strong pairing password. Save settings again on Windows if startup at sign-in should use the new path.
+2. On the phone verify that the receiver is enabled and that Nearby devices permission is granted. Leave Wi-Fi and Bluetooth on for both devices. Stop any older manual session.
+3. In Windows choose **Find phones**. Verify the name and the six-character ID, click the phone and choose **Connect**. Windows may request Bluetooth or location access for Wi-Fi. Connecting temporarily switches the first Windows Wi-Fi adapter to the selected phone. No Wi-Fi password entry or IP is needed.
+4. Wait for the authenticated device to appear under WI-FI DIRECT. Send files normally or use Android Share → DirectLink → computer. Closing the Windows window keeps the receiver in the tray. Disconnect releases the temporary association. Rejoin your original Wi-Fi if Windows does not restore it. The next automatic connection starts from the computer.
+5. To require a tap on the phone first, turn on Settings → Require manual start for computer Wi-Fi Direct. A phone already hosting a group can report Busy. Stop it from Devices or wait for the automatic group to expire after about 65 seconds without a PC or transfer.
+
+### Automatic connection design and limitations
+
+Windows filters Bluetooth LE advertisements for the DirectLink GATT service. A nonce-based DL10 probe authenticates each name. The second exchange targets the selected ID and requests a temporary Wi-Fi group. The password holder can initiate the connection while the phone receiver is running, even with a locked screen if the OS permits. The phone sends an authenticated reply after binding its TCP listener. Both participants derive the one-session network credentials. Windows uses an in-memory temporary WPA2 profile, verifies association and requires an on-link address from that specific Wi-Fi interface. Both peers check the expected ID again at the encrypted TCP handshake. Bluetooth carries negotiation only.
+
+Automatic setup needs a working Bluetooth LE adapter, Windows GATT support, sufficient ATT packet capacity, Android Wi-Fi Direct group support and a compatible Wi-Fi band. Screen-off discovery depends on the device and its battery settings. If a GATT operation times out or the wireless driver blocks a temporary connection, use the manual option below. In Windows 11, check Privacy & security → Location if access is denied. If the phone cannot host, try Settings → Let Android choose the band.
+
+CI passes synthetic protocol messages between the Java and Windows implementations, validates the generated temporary Wi-Fi profile against independently derived credentials, and checks rejection of tampered messages or an unexpected target. No test runner establishes a real Bluetooth or Wi-Fi Direct radio connection. To check on actual hardware, repeat the field check below with the screen locked before pressing Find phones. With two matching phone names, compare their ID suffixes. Verify the other phone never receives the file. Repeat with a wrong password and check that the phone does not appear. Use synthetic test files only.
+
+## Manual option without a router
+
+1. Quit the old Windows app using Exit in the system tray. Launch the new executable from its permanent location. If you want login startup, save Settings again to update the executable path. Install the signed RC5 Android update over RC4 and enable the receiver. The same long, private pairing password must be saved on both devices.
+2. Enable Wi-Fi on both devices. On one phone open Devices and tap **Manual PC connection**. The phone creates a temporary Wi-Fi Direct group. Stop any other hotspot first. If creation fails, enable Location and try Settings → Let Android choose the band.
 3. Join the exact DIRECT-DL network displayed on the phone using Windows Wi-Fi. Use the temporary Wi-Fi password displayed there only for joining the network. Remain connected even if Windows reports no internet. Avoid sharing screenshots of that password.
-4. Click **Connect offline** in the Windows application. Wait for WI-FI DIRECT and the device name. Select it by its ID, choose files and send. For the reverse direction use Share → DirectLink on Android and select the PC. Leave the group running between transfers. Choose **Stop offline network** on the phone to release Wi-Fi Direct and resume regular phone discovery.
+4. Click **Manual link** in the Windows application. Wait for WI-FI DIRECT and the device name. Select it by its ID, choose files and send. For the reverse direction use Share → DirectLink on Android and select the PC. Leave the group running between transfers. Choose **Stop offline network** on the phone to release Wi-Fi Direct and resume regular phone discovery.
 5. For a different phone repeat the process on that phone. A single Wi-Fi adapter usually joins one such network at a time. Multiple phones can use the existing shared LAN mode together.
 
-### How it works
+### Manual connection details
 
 The phone creates a nonpersistent Wi-Fi Direct group with fresh credentials, verifies the group name, role and local IPv4 address, then binds TCP 45977 only to that interface. Windows acts as an ordinary Wi-Fi client. After the user requests an offline connection the app considers only the on-link DHCP server or gateway of an active Wi-Fi adapter, binds the source address and opens the connection outbound. Windows needs no special inbound firewall rule for this path. No manual IP or cloud lookup is involved. If the adapter reports neither a local gateway nor a DHCP server the connection fails. Wi-Fi Direct support on Android and a compatible Wi-Fi adapter and band are required.
 
@@ -22,7 +38,7 @@ Use a synthetic file first. Disable mobile data, disconnect Ethernet and leave y
 
 ## Shared network mode
 
-1. Update every phone to DirectLink 1.0 RC4. It installs over RC3 with the same certificate and settings. Enable the receiver on each phone. RC2 alone has no desktop discovery code.
+1. Update every phone to DirectLink 1.0 RC5. It installs over RC4 with the same certificate and settings. Enable the receiver on each phone. RC2 alone has no desktop discovery code.
 2. Connect the phones and PC to one trusted IPv4 subnet. The computer may use Ethernet or Wi-Fi. A Windows mobile hotspot can also provide this network if clients can reach the host. File data is transferred locally. Windows and other apps can still use an Internet connection if one is present.
 3. On the PC, enter a friendly name and the exact same strong passphrase as on the phones. Allow DirectLink in Windows Firewall for private networks only. Permit TCP and UDP 45976 for this app on that network. No port forwarding, public server or IP entry is required.
 4. To send from a phone select files in Android, Share, DirectLink, then the PC label. To send from Windows choose a device by name and six-character ID suffix, select or drop one or more files and click Send files. Keep both ends awake during the first trial.

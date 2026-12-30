@@ -1,6 +1,6 @@
-# DirectLink · Android RC4 and Windows RC2
+# DirectLink · Android RC5 and Windows RC3
 
-[Transfer offline without a router, run a field check or use a shared LAN](windows/README.md). Install both new builds. This is a test release.
+[Use Find phones for automatic Wi-Fi Direct, run a field check or use a shared LAN](windows/README.md). Install both new builds. This is a test release.
 
 ## Earlier Android release notes
 

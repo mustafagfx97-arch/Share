@@ -7,6 +7,7 @@ import java.util.concurrent.*;
 final class OfflineTest {
     public static void main(String[] args)throws Exception{
         byte[] key=Wire.random(16),pc=Wire.random(16);
+        {
         String phone="a".repeat(32);
         byte[] hello=Control.hello(phone),nonce=Wire.random(16);
         Control a=new Control(key,hello,nonce,phone),b=new Control(key,hello,nonce,phone);
@@ -16,6 +17,7 @@ final class OfflineTest {
         if(reply.port!=45977||!reply.id.equals(phone)||!a.ssid().equals(b.ssid())||!a.pass().equals(b.pass()))throw new AssertionError();
         try{new Control(key,hello,nonce,Wire.hex(pc));throw new AssertionError();}catch(IOException expected){}
         System.out.println("PASS automatic PC request, selected recipient, encrypted Wi-Fi handoff");
+        }
         byte[] replay=null;
         try(ServerSocket server=new ServerSocket(0,1,InetAddress.getLoopbackAddress())){
             for(int i=0;i<3;i++){

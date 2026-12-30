@@ -20,7 +20,7 @@ try {
 } finally {
     if (-not $server.HasExited) { $server.Kill() }
 }
-& $compiler @common /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:DirectLink-Windows-x64.exe windows/Desktop.cs
+& $compiler @common /debug:pdbonly /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:DirectLink-Windows-x64.exe windows/Desktop.cs
 if ($LASTEXITCODE) { throw 'Windows desktop build failed' }
 $check=Start-Process .\DirectLink-Windows-x64.exe -ArgumentList '--smoke' -PassThru -Wait
 if ($check.ExitCode -ne 0) {

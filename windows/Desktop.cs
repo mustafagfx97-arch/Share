@@ -24,9 +24,20 @@ internal static class Program {
             if(!first){PostMessage(new IntPtr(0xffff),ShowWindowMessage,IntPtr.Zero,IntPtr.Zero);return 0;}
             SetProcessDPIAware();Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
             try{
-                using(var app=new Desktop(args.Contains("--tray"))){
+                if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true")
+                    Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+                var app=new Desktop(args.Contains("--tray"));
+                {
                     if(args.Contains("--smoke")&&Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
-                        app.CheckUI();return 0;
+                        Exception issue=null;
+                        app.Shown+=(sender,e)=>app.BeginInvoke(new Action(()=>{
+                            try{app.CheckUI();}
+                            catch(Exception err){issue=err;}
+                            finally{Application.ExitThread();}
+                        }));
+                        Application.Run(app);
+                        if(issue!=null)throw new Exception("UI interaction failed",issue);
+                        return 0;
                     }
                     Application.Run(app);
                 }
@@ -193,7 +204,7 @@ internal sealed class Desktop:Form {
         finally{working=false;save.Enabled=true;save.Text="Save and connect";options.Enabled=host!=null||home.Visible;}
     }
     void Connect(){
-        host?.Dispose();peerHash="";targets.Items.Clear();
+        host?.Dispose();peerHash="init";targets.Items.Clear();
         host=new Host(id,machine.Text.Trim(),key,folder);
         host.History=entry=>{if(IsHandleCreated&&!IsDisposed)BeginInvoke(new Action(()=>AddHistory(entry)));};
         try{host.Start();Page(false);RefreshView();}
@@ -248,11 +259,11 @@ internal sealed class Desktop:Form {
         base.OnFormClosing(e);
     }
     protected override void Dispose(bool disposing){
-        if(disposing){tick.Dispose();host?.Dispose();tray.Visible=false;tray.Dispose();}
+        if(disposing&&!IsDisposed){tick.Dispose();host?.Dispose();tray.Visible=false;tray.Dispose();}
         base.Dispose(disposing);
     }
     internal void CheckUI(){
-        Show();Application.DoEvents();
+        Application.DoEvents();
         if(!setup.Visible||!password.Visible||!save.Visible)throw new Exception("Pairing page not visible");
         using(var image=new Bitmap(Width,Height)){DrawToBitmap(image,ClientRectangle);image.Save("setup.png");}
         machine.Text="CI Windows";password.Text="Test-Password-2026";save.PerformClick();
@@ -261,7 +272,7 @@ internal sealed class Desktop:Form {
         if(!home.Visible||host==null||!pick.Visible||!targets.Visible)throw new Exception("Dashboard unavailable: "+settingsHint.Text);
         Queue(new[]{Application.ExecutablePath});Application.DoEvents();
         using(var image=new Bitmap(Width,Height)){DrawToBitmap(image,ClientRectangle);image.Save("dashboard.png");}
-        Close();if(Visible||!tray.Visible)throw new Exception("Tray failed");Restore();if(!Visible)throw new Exception("Restore failed");
+        Close();Application.DoEvents();if(Visible||!tray.Visible)throw new Exception("Tray failed");Restore();if(!Visible)throw new Exception("Restore failed");
         using(var cfg=Registry.CurrentUser.OpenSubKey(ConfigPath)){
             if(!Wire.Same(key,ProtectedData.Unprotect((byte[])cfg.GetValue("Pair"),null,DataProtectionScope.CurrentUser)))throw new Exception("Settings mismatch");
         }

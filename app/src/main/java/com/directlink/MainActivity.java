@@ -62,7 +62,7 @@ public class MainActivity extends LibraryActivity {
             cell.addView(text(this,TABS[k],11,k==tab?ACCENT:MUTED,k==tab));
             cell.setOnClickListener(v->page(dest));nav.addView(cell,new LinearLayout.LayoutParams(0,-2,1));
         }
-        add(root,tag(this,"DIRECTLINK    /    1.0 RC4"),0);
+        add(root,tag(this,"DIRECTLINK    /    1.0 RC5"),0);
         add(root,title(this,TABS[index],32),6);
         if(tab==2){library(root);return;}
         if(tab==3){
@@ -120,7 +120,7 @@ public class MainActivity extends LibraryActivity {
         }
         if(s!=null&&s.desktop!=null&&(tab==0||offline!=null||!selection.isEmpty())){
             if(offline==null){
-                add(devices,button(this,"Connect PC offline",false,s::toggleOffline),12);
+                add(devices,button(this,"Manual PC connection",false,s::toggleOffline),12);
                 if(!s.offlineError.isEmpty())add(devices,caption(this,s.offlineError),8);
             }else{
                 if(offline!=null)return;
@@ -148,7 +148,7 @@ public class MainActivity extends LibraryActivity {
             else sendPC(pc.id);
         }),10);
         if(offline!=null)return;
-        if(pcs.isEmpty())add(devices,caption(this,"For a computer, open DirectLink on Windows with the same password and local network."),10);
+        if(pcs.isEmpty())add(devices,caption(this,"On Windows, click Find phones and choose this phone. Keep Wi-Fi and Bluetooth on. No router needed."),10);
         if(peers.isEmpty()&&pcs.isEmpty())add(devices,caption(this,"Looking for devices with the same password. Check Bluetooth and the receiver notification."),10);
         for(Radio.Peer p:peers)add(devices,button(this,p.label(),tab==1,()->{
             if(tab==0){selectedId=p.id;pick();}
@@ -256,9 +256,11 @@ public class MainActivity extends LibraryActivity {
         add(root,battery,12);
         updateBackground();
         if("HONOR".equalsIgnoreCase(Build.MANUFACTURER)||"HONOR".equalsIgnoreCase(Build.BRAND))
-            add(root,caption(this,"Honor · Settings → App launch → DirectLink 1.0 RC4 → Manage manually. Turn on Auto-launch, Secondary launch and Run in background."),10);
+            add(root,caption(this,"Honor · Settings → App launch → DirectLink 1.0 RC5 → Manage manually. Turn on Auto-launch, Secondary launch and Run in background."),10);
         add(root,button(this,"Android app settings",false,()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))),14);
         section(root,"Connection");
+        setting("manualPC","Require manual start for computer Wi-Fi Direct");
+        add(root,caption(this,"By default, a computer with your pairing password can start a temporary Wi-Fi Direct network while the receiver is on. This can interrupt Wi-Fi."),6);
         setting("chooser","Android Wi-Fi approval on sender");
         setting("autoBand","Let Android choose the band");
         setting("lan","Send over existing shared Wi-Fi only");
@@ -300,7 +302,7 @@ public class MainActivity extends LibraryActivity {
         else toast(this,"Allow Nearby devices in Android app settings.");
     }
     void diagnostics(){
-        String report="DirectLink 1.0 RC4 · API "+Build.VERSION.SDK_INT+" · "+Build.MANUFACTURER
+        String report="DirectLink 1.0 RC5 · API "+Build.VERSION.SDK_INT+" · "+Build.MANUFACTURER
             +"\nBattery exemption "+getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())
             +"\nPermissions missing "+Config.missing(this).length+"\n"+Config.p(this).getString("events","");
         new AlertDialog.Builder(this).setTitle("Connection events").setMessage(report)

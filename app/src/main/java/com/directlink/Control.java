@@ -7,7 +7,7 @@ import javax.crypto.Cipher;
 
 /** One challenge, one request, one reply. No file data in the control channel. */
 final class Control {
-    static final int PROBE=0, DIRECT=1, LAN=2, BUSY=3, ERROR=4, NO_WIFI=5, UNAVAILABLE=6;
+    static final int PROBE=0, DIRECT=1, LAN=2, BUSY=3, ERROR=4, NO_WIFI=5, UNAVAILABLE=6, PC=7;
     static final UUID SERVICE=UUID.fromString("4e9fb663-3c1a-483a-8800-cd2e626d1001");
     static final UUID PIPE=UUID.fromString("4e9fb663-3c1a-483a-8800-cd2e626d1002");
     final byte[] root;
@@ -60,7 +60,7 @@ final class Control {
         String name=new String(Wire.read(in,in.available()),StandardCharsets.UTF_8)
             .replaceAll("[\\p{Cc}\\p{Cf}]","").trim();
         if(name.isEmpty())name="Device";
-        if(reply!=id.equals(receiver)||(!reply&&mode>LAN))throw new IOException();
+        if(reply!=id.equals(receiver)||(!reply&&mode>LAN&&mode!=PC))throw new IOException();
         return new Message(mode,id,name,ip,port,mhz);
     }
 }

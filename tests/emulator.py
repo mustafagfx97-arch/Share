@@ -67,7 +67,7 @@ print('PASS launch, pairing and connected-device foreground startup')
 for label, target in [('History', 'Clear history'), ('Received', 'Show folder'), ('Send', 'Choose files'), ('Devices', 'Your devices')]:
     tap(find(label))
     find(target)
-find('Connect PC offline')
+find('Manual PC connection')
 print('PASS navigation, offline PC entry and empty library')
 shell('input', 'keyevent', '3')
 service()

@@ -4,7 +4,7 @@ set -euo pipefail
 : "${DIRECTLINK_KEYS:?Set DIRECTLINK_KEYS to the private signing directory}"
 : "${APKSIGNER:=apksigner}"
 unsigned=${1:-app/build/outputs/apk/release/app-release-unsigned.apk}
-signed=${2:-DirectLink-v1.0-rc4.apk}
+signed=${2:-DirectLink-v1.0-rc5.apk}
 pin=b1770b8da88852b8ad204d74c5ca115ea21291c0014dc066a8838cb0e0c6ab10
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

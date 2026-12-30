@@ -204,8 +204,25 @@ public class LinkService extends Service {
             if(radio!=null){radio.lastProbe.clear();radio.visibility(visible>0);}
         });
     }
+    // Called only after an authenticated GATT request. The reply is deferred until bind.
+    synchronized void offerComputer(Control control,Control.Message from,CompletableFuture<byte[]> answer){
+        try{
+            int mode=Control.BUSY;
+            if(Config.p(this).getBoolean("manualPC",false))mode=Control.UNAVAILABLE;
+            else if(!wifi())mode=Control.NO_WIFI;
+            else if(!stopped&&desktop!=null&&job==null&&offline==null){
+                OfflinePc pending=new OfflinePc(this);
+                pending.prepare(control,from.id,answer);
+                offlineError="";offline=pending;pending.start();return;
+            }
+            answer.complete(control.seal(new Control.Message(mode,id,name),true));
+        }catch(Exception e){answer.completeExceptionally(e);}
+    }
     void offer(Control control,Control.Message from,CompletableFuture<byte[]> answer){
         try{
+            if(from.mode==Control.PC){
+                main.post(()->offerComputer(control,from,answer));return;
+            }
             int mode=Control.PROBE;
             if(from.mode!=Control.PROBE){
                 if(!wifi())mode=Control.NO_WIFI;

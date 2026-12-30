@@ -11,6 +11,35 @@ class Interop {
     static DeskWire.Channel listen(Socket socket,String who)throws Exception{
         return new DeskWire.Channel(socket,key,pc,who,"Same label","LISTEN");
     }
+    static void offline()throws Exception{
+        String me="d".repeat(32);
+        byte[] data=new byte[10000000];new Random(55).nextBytes(data);
+        byte[] hash=MessageDigest.getInstance("SHA-256").digest(data);
+        try(ServerSocket listener=new ServerSocket(DeskWire.OFFLINE,1,local)){
+            listener.setSoTimeout(15000);
+            check(new File("phone.ready").createNewFile());
+            try(Socket socket=listener.accept()){
+                check(pc.equals(DeskWire.identify(socket,key)));
+                DeskWire.Channel c=new DeskWire.Channel(socket,key,pc,me,"Offline phone","DUPLEX");
+                check(!c.offlineOffer(me,()->true));
+                Transfer.send(c.wire,"offline.bin",data.length,new ByteArrayInputStream(data),n->{});
+                c.wire.send("DONE");Transfer.expect(c.wire,"DONE");
+            }
+            try(Socket socket=listener.accept()){
+                check(pc.equals(DeskWire.identify(socket,key)));
+                DeskWire.Channel c=new DeskWire.Channel(socket,key,pc,me,"Offline phone","DUPLEX");
+                check(c.offlineOffer(me,()->false));c.wire.send("READY");
+                ByteArrayOutputStream sink=new ByteArrayOutputStream();
+                while(Transfer.receive(c.wire,(name,size)->new Transfer.Sink(){
+                    public OutputStream stream(){return sink;}
+                    public void publish(){}
+                    public void close(){}
+                },n->{})){}
+                check(Arrays.equals(hash,MessageDigest.getInstance("SHA-256").digest(sink.toByteArray())));
+            }
+        }
+        System.out.println("PASS offline PC outbound TCP twice, 10 MB both directions, SHA-256 matches");
+    }
     public static void main(String[] argv)throws Exception{
         key=Wire.unhex(PairPassword.derive("Test-Password-2026"));
         local=InetAddress.getByName("127.0.0.1");
@@ -53,5 +82,6 @@ class Interop {
             check(hashes.isEmpty());check(a.getInputStream().available()==0&&c.getInputStream().available()==0);
             System.out.println("PASS Windows to selected Java phone only, 3 IDs, two matching SHA-256 digests");
         }
+        offline();
     }
 }

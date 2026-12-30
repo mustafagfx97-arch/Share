@@ -60,7 +60,7 @@ internal sealed class Desktop:Form {
     readonly System.Windows.Forms.Timer tick=new System.Windows.Forms.Timer{Interval=350};
     readonly Panel home,setup;
     readonly Label status,summary,link,deviceID,settingsHint,badge;
-    readonly Button send,pick,cancel,save,clear,options;
+    readonly Button offline,send,pick,cancel,save,clear,options;
     readonly ListBox recent;
     readonly ComboBox targets;
     readonly TextBox machine,password;
@@ -110,7 +110,7 @@ internal sealed class Desktop:Form {
         MaximizeBox=false;AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
         AutoScroll=true;Icon=MakeIcon();AllowDrop=true;
         TextAt(this,"DirectLink",28,15,225,48,22,Ink,true);
-        badge=TextAt(this,"WINDOWS    /    1.0 RC",31,61,350,24,9,Accent,true);
+        badge=TextAt(this,"WINDOWS    /    1.0 RC2",31,61,350,24,9,Accent,true);
         options=ActionAt(this,"Settings",503,30,118,38,()=>Page(!setup.Visible));
         home=Put(this,new Panel{BackColor=Bg},28,100,594,588);
         var top=Put(home,new Panel{BackColor=Card},0,0,594,105);
@@ -118,7 +118,8 @@ internal sealed class Desktop:Form {
         status=TextAt(top,"Ready to receive",20,40,554,38,13,Ink,true);
         var bar=Put(top,new Panel{BackColor=Sub},20,87,554,5);
         progress=Put(bar,new Panel{BackColor=Accent},0,0,0,5);
-        TextAt(home,"Send to",0,121,400,33,14,Ink,true);
+        TextAt(home,"Send to",0,121,326,33,14,Ink,true);
+        offline=ActionAt(home,"Connect offline",388,114,206,39,()=>host?.ConnectOffline());
         targets=Put(home,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Font=Face(12),FlatStyle=FlatStyle.Flat,
             BackColor=Sub,ForeColor=Ink},0,162,594,36);
         var drop=Put(home,new Panel{BackColor=Card},0,209,594,99);
@@ -132,10 +133,10 @@ internal sealed class Desktop:Form {
         ActionAt(home,"Open received folder",385,386,209,35,OpenFolder);
         recent=Put(home,new ListBox{BackColor=Card,ForeColor=Muted,Font=Face(10),BorderStyle=BorderStyle.None,
             IntegralHeight=false,HorizontalScrollbar=true},0,435,594,101);
-        TextAt(home,"Use the same local network and password. Closing keeps the receiver in the tray.",0,542,594,43,9,Muted);
+        TextAt(home,"No router? Tap Connect PC offline on the phone. Join its DIRECT-DL network in Windows Wi-Fi, then click Connect offline here.",0,542,594,43,9,Muted);
         setup=Put(this,new Panel{BackColor=Card},28,100,594,588);
         TextAt(setup,"Connect this computer",24,18,548,46,18,Ink,true);
-        TextAt(setup,"On your phones, install DirectLink RC3. Use the same pairing password on every device.",26,67,540,54,10,Muted);
+        TextAt(setup,"On your phones, install DirectLink RC4. Use the same pairing password on every device.",26,67,540,54,10,Muted);
         TextAt(setup,"Computer name",26,134,540,26,10,Ink,true);
         machine=Input(setup,166,false);
         deviceID=TextAt(setup,"",26,199,540,25,9,Muted);
@@ -243,8 +244,12 @@ internal sealed class Desktop:Form {
             peerHash=signature;
         }
         badge.Text="WINDOWS   /   "+machine.Text+"   ·   "+id.Substring(0,6);
-        link.Text="LOCAL NETWORK    •    "+list.Length+" ONLINE";
-        status.Text=host.Status;
+        bool direct=list.Any(p=>p.Direct);
+        link.Text=(direct?"WI-FI DIRECT":"LOCAL NETWORK")+"    •    "+list.Length+" ONLINE";
+        offline.Enabled=!busy&&!host.Linking;
+        offline.Text=direct?"Offline connected":host.Linking?"Connecting…":"Connect offline";
+        status.Text=!busy&&list.Length==0&&host.OfflineHint.Length>0?host.OfflineHint:
+            !busy&&list.Length==0&&host.Status=="Ready to receive"?"No device yet · Connect to your phone’s Wi-Fi":host.Status;
         progress.Width=progress.Parent.ClientSize.Width*Math.Max(0,Math.Min(100,host.Percent))/100;
         targets.Enabled=!busy&&list.Length>0;
         send.Enabled=!busy&&files.Length>0&&targets.SelectedItem is Peer;
@@ -269,7 +274,7 @@ internal sealed class Desktop:Form {
         machine.Text="CI Windows";password.Text="Test-Password-2026";save.PerformClick();
         var clock=Stopwatch.StartNew();
         while(working&&clock.Elapsed.TotalSeconds<40){Application.DoEvents();Thread.Sleep(25);}
-        if(!home.Visible||host==null||!pick.Visible||!targets.Visible)throw new Exception("Dashboard unavailable: "+settingsHint.Text);
+        if(!home.Visible||host==null||!offline.Visible||!pick.Visible||!targets.Visible)throw new Exception("Dashboard unavailable: "+settingsHint.Text);
         Queue(new[]{Application.ExecutablePath});Application.DoEvents();
         using(var image=new Bitmap(Width,Height)){DrawToBitmap(image,ClientRectangle);image.Save("dashboard.png");}
         Close();Application.DoEvents();if(Visible||!tray.Visible)throw new Exception("Tray failed");Restore();if(!Visible)throw new Exception("Restore failed");

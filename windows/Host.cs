@@ -21,7 +21,7 @@ internal sealed class Peer {
     internal readonly object Gate=new object();
     internal TcpClient Client;
     internal Wire Session;
-    internal bool Taken;
+    internal bool Taken,Direct;
     public override string ToString(){return Name+"    ·    "+Id.Substring(0,6);}
 }
 internal sealed class Host : IDisposable {
@@ -68,6 +68,90 @@ internal sealed class Host : IDisposable {
             var ip=x.Address.GetAddressBytes();var mask=x.IPv4Mask.GetAddressBytes();
             return !remote.Equals(x.Address)&&mask[0]!=0&&Enumerable.Range(0,4).All(i=>((ip[i]^b[i])&mask[i])==0);
         });
+    }
+    int connecting;
+    internal volatile string OfflineHint="";
+    internal bool Linking=>Volatile.Read(ref connecting)!=0;
+    // Only user-initiated. Bind to the Wi-Fi NIC and use its own on-link DHCP server
+    // or gateway, even if another adapter has Internet or a lower route metric.
+    internal static bool OnLink(IPAddress local,IPAddress mask,IPAddress dest){
+        if(dest==null||mask==null||local==null||local.AddressFamily!=AddressFamily.InterNetwork||
+            dest.AddressFamily!=AddressFamily.InterNetwork||mask.AddressFamily!=AddressFamily.InterNetwork||
+            local.Equals(dest)||IPAddress.IsLoopback(dest)||dest.Equals(IPAddress.Any)||dest.GetAddressBytes()[0]>=224)return false;
+        var a=local.GetAddressBytes();var b=dest.GetAddressBytes();var m=mask.GetAddressBytes();
+        return m[0]!=0&&Enumerable.Range(0,4).All(i=>((a[i]^b[i])&m[i])==0);
+    }
+    static IEnumerable<Tuple<IPAddress,IPAddress>> Routes(){
+        foreach(var nic in NetworkInterface.GetAllNetworkInterfaces()){
+            if(nic.OperationalStatus!=OperationalStatus.Up||nic.NetworkInterfaceType!=NetworkInterfaceType.Wireless80211)continue;
+            var info=nic.GetIPProperties();
+            var hosts=new HashSet<IPAddress>();
+            foreach(var gateway in info.GatewayAddresses)hosts.Add(gateway.Address);
+            try{foreach(var address in info.DhcpServerAddresses)hosts.Add(address);}catch(NetworkInformationException){}
+            foreach(var u in info.UnicastAddresses){
+                if(u.Address.AddressFamily!=AddressFamily.InterNetwork)continue;
+                foreach(var host in hosts)
+                    if(OnLink(u.Address,u.IPv4Mask,host))yield return Tuple.Create(u.Address,host);
+            }
+        }
+    }
+    internal void ConnectOffline(){
+        if(stopped||testing||Busy||Interlocked.CompareExchange(ref connecting,1,0)!=0)return;
+        OfflineHint="Looking for the phone on your Wi-Fi…";
+        Task.Run(()=>{
+            try{
+                var timer=Stopwatch.StartNew();
+                Tuple<IPAddress,IPAddress> pinned=null;
+                while(!stopped&&timer.Elapsed.TotalSeconds<35){
+                    var candidates=Routes().ToList();
+                    if(candidates.Count==0)OfflineHint="Join the phone’s DIRECT-DL Wi-Fi first";
+                    foreach(var pair in candidates){
+                        if(stopped)return;
+                        if(pinned!=null&&!pinned.Equals(pair))continue;
+                        bool authenticated=false;
+                        try{
+                            OfflineSession(pair.Item1,pair.Item2,()=>{
+                                authenticated=true;pinned=pair;OfflineHint="";
+                            });
+                        }catch(InvalidDataException){
+                            OfflineHint="Check the DirectLink password on both devices";return;
+                        }catch{if(stopped)return;}
+                        if(authenticated){
+                            timer.Restart();
+                            // Reconnect only while the original interface and host are still present.
+                            if(!Routes().Contains(pair))return;
+                            pinned=pair;
+                            break;
+                        }
+                        OfflineHint="No reply yet · Join DIRECT-DL and keep it connected";
+                    }
+                    if(pinned!=null&&!candidates.Contains(pinned))break;
+                    Thread.Sleep(pinned==null?2000:700);
+                }
+                OfflineHint="Join DIRECT-DL on Wi-Fi and click Connect offline";
+            }catch{OfflineHint="Check the Wi-Fi adapter and try again";}
+            finally{Interlocked.Exchange(ref connecting,0);}
+        });
+    }
+    internal void OfflineSession(IPAddress local,IPAddress phone,Action linked){
+        if(stopped||!Local(phone))throw new IOException();
+        using(var c=new TcpClient(new IPEndPoint(local,0))){
+            open[c]=true;
+            try{
+                if(!c.ConnectAsync(phone,45977).Wait(3000)||!local.Equals(((IPEndPoint)c.Client.LocalEndPoint).Address))throw new IOException();
+                c.ReceiveTimeout=c.SendTimeout=5000;
+                var stream=c.GetStream();
+                using(var read=new BinaryReader(stream,System.Text.Encoding.UTF8,true)){
+                    if(!Wire.Same(read.ReadBytes(6),Wire.Utf("DLGO1!")))throw new IOException();
+                    var challenge=read.ReadBytes(16);
+                    if(challenge.Length!=16)throw new IOException();
+                    var msg=Wire.Join(Wire.Utf("DLPC1!"),challenge,Wire.Raw(id));
+                    var proof=Wire.Join(msg,Wire.Mac(key,msg));stream.Write(proof,0,proof.Length);
+                    if(stream.ReadByte()!=1)throw new InvalidDataException();
+                }
+                Serve(c,linked);
+            }finally{bool dummy;open.TryRemove(c,out dummy);}
+        }
     }
     void Discover(){
         byte[] request=Wire.Utf("DLPC1?"),response=Wire.Utf("DLPC1!");
@@ -136,9 +220,10 @@ internal sealed class Host : IDisposable {
         }
     }
     void Forget(Peer p){((ICollection<KeyValuePair<string,Peer>>)peers).Remove(new KeyValuePair<string,Peer>(p.Id,p));}
-    void Serve(TcpClient c){
+    void Serve(TcpClient c,Action linked=null){
         using(var w=new Wire(c,key,id,true)){
             string mode=w.Text();w.Expect(id);
+            if((mode=="DUPLEX")!=(linked!=null))return;
             string who=w.Text();Wire.Raw(who);if(who==id)return;
             var p=new Peer{Id=who,Name=DeviceName(w.Text()),Address=((IPEndPoint)c.Client.RemoteEndPoint).Address,Client=c,Session=w};
             w.Send("HERE");w.Send(id);w.Send(name);
@@ -148,18 +233,28 @@ internal sealed class Host : IDisposable {
                 catch{End("Receive interrupted · Check storage and retry");}
                 return;
             }
-            if(mode!="LISTEN")return;
+            if(mode!="LISTEN"&&mode!="DUPLEX")return;
+            p.Direct=linked!=null;
             Peer old;
             if(peers.TryGetValue(who,out old)&&old.Client!=null&&!old.Taken)old.Client.Close();
             peers[who]=p;
             try{
+                linked?.Invoke();
                 w.Timeout(40000);
                 while(!stopped){
                     lock(p.Gate){
-                        if(!p.Taken)Monitor.Wait(p.Gate,20000);
+                        if(!p.Taken)Monitor.Wait(p.Gate,p.Direct?1800:20000);
                         if(p.Taken){while(p.Taken&&!stopped)Monitor.Wait(p.Gate,1000);break;}
                         if(stopped)return;
-                        w.Send("PING");w.Expect("PONG");
+                        w.Send("PING");
+                        string reply=w.Text();
+                        if(p.Direct&&reply=="PUSH"){
+                            if(!Begin(c)){w.Send("BUSY");return;}
+                            try{w.Timeout(75000);w.Send("READY");Receive(w,p);End("Received from "+p.Name);}
+                            catch{End("Receive interrupted · Check storage and retry");}
+                            return;
+                        }
+                        if(reply!="PONG")throw new IOException();
                     }
                 }
             }finally{Forget(p);}

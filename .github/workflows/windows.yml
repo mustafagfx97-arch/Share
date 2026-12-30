@@ -25,3 +25,11 @@ jobs:
       - name: Run Windows and Java interoperability checks
         shell: pwsh
         run: ./windows/build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DirectLink-PC
+          path: |
+            DirectLink-Windows-x64.exe
+            setup.png
+            dashboard.png
+          if-no-files-found: error
